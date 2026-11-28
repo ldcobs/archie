@@ -167,7 +167,7 @@ class TestRestartSafety:
 
 class TestListInbounds:
     def test_list_inbounds_returns_current_set(self, api):
-        status, body = api.get("/vpn-api/inbounds", auth=False)
+        status, body = api.get("/vpn-api/inbounds")
         assert status == 200
         tags = [i["tag"] for i in body["inbounds"]]
         assert "vless-reality" in tags
@@ -196,12 +196,16 @@ class TestAuth:
         except urllib.error.HTTPError as e:
             assert e.code == 401
 
-    def test_stats_is_public(self, api):
+    def test_stats_requires_token(self, api):
         status, _ = api.get("/vpn-api/stats", auth=False)
+        assert status == 401
+        status, _ = api.get("/vpn-api/stats")
         assert status == 200
 
-    def test_inbounds_is_public(self, api):
+    def test_inbounds_requires_token(self, api):
         status, _ = api.get("/vpn-api/inbounds", auth=False)
+        assert status == 401
+        status, _ = api.get("/vpn-api/inbounds")
         assert status == 200
 
 
@@ -243,12 +247,10 @@ class TestTraffic:
         assert body["ok"] is True
 
     def test_traffic_reflects_seeded_data(self, api):
-        # seed traffic_daily.json next to vpn-api.py
+        # seed traffic_daily.json in the API's state directory, where it is read from
         seed = {"2026-06-01": {"test": {"up": 1000, "down": 2000}}}
-        (api.state_dir.parent / (api.module.__file__.rsplit("/", 1)[0]) / "traffic_daily.json")
-        # traffic path is dirname(abspath(__file__)) — write there
         import os
-        td = os.path.join(os.path.dirname(os.path.abspath(api.module.__file__)), "traffic_daily.json")
+        td = os.path.join(api.module.STATE_DIR, "traffic_daily.json")
         with open(td, "w") as f:
             json.dump(seed, f)
         status, body = api.get("/vpn-api/traffic")

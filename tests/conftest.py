@@ -183,6 +183,7 @@ def api(tmp_path, mock_xray, seed_config):
     _patches = {
         "PORT": port,
         "XRAY_CFG": str(config_path),
+        "STATE_DIR": str(state_dir),
         "PENDING_CFG": str(state_dir / "pending_config.json"),
         "XRAY_BIN": mock_xray.path,
         "XRAY_AUDIT": str(state_dir / "pending_config_audit.log"),

@@ -3,6 +3,39 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.6 — 2026-11-28
+
+**Security fix — update recommended for every install.**
+
+- Two read-only control-plane endpoints, `/v3/vpn-api/stats` and
+  `/v3/vpn-api/inbounds`, answered without authentication. Anyone who could
+  reach the dashboard hostname could read user labels, client IP addresses,
+  visited hostnames, and client connection IDs. Both endpoints now require the
+  API token, like the rest of the control plane.
+- The installer's post-install check authenticates when probing the API.
+
+**After updating, rotate every user's key** (dashboard → VPN Users → Rotate /
+Regenerate Key) and hand out the new profiles: connection IDs issued before the
+update should be treated as exposed.
+
+**Updating an existing install** (default source-build mode, installed under
+`/opt/archie`):
+
+```bash
+cd /tmp
+curl -fsSLO https://github.com/ldcobs/archie/releases/download/v0.1.6/archie-0.1.6.tgz
+curl -fsSLO https://github.com/ldcobs/archie/releases/download/v0.1.6/archie-0.1.6.tgz.sha256
+sha256sum -c archie-0.1.6.tgz.sha256
+tar -xzf archie-0.1.6.tgz
+sudo cp /opt/archie/vpn-api-v3/vpn-api.py /root/vpn-api.py.pre-0.1.6
+sudo cp archie-0.1.6/api/vpn-api.py /opt/archie/vpn-api-v3/vpn-api.py
+sudo docker restart vpn-api-v3
+```
+
+Only the control-plane container restarts; VPN connections are not interrupted.
+To confirm, `curl -s -o /dev/null -w '%{http_code}\n' https://your-domain.example/v3/vpn-api/stats`
+should print `401`.
+
 ## v0.1.5 — 2026-07-08
 
 - Add-on integrations validate live credentials in the setup wizard:

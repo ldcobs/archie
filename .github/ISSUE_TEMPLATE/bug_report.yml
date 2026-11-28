@@ -42,8 +42,8 @@ body:
     id: version
     attributes:
       label: Archie version
-      description: The version you installed (e.g. v0.1.5). Shown by the installer and in the dashboard.
-      placeholder: v0.1.5
+      description: The version you installed (e.g. v0.1.6). Shown by the installer and in the dashboard.
+      placeholder: v0.1.6
     validations:
       required: true
   - type: input

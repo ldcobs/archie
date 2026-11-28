@@ -1071,7 +1071,9 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
 
         if path == "/vpn-api/stats":
-            # Stats endpoint is public (read-only, no user management)
+            # Carries user emails, client IPs and visited domains — never public.
+            if not self._require_auth():
+                return
             from vpn_extensions_v3 import (
                 check_reputation, get_server_health,
                 get_permanent_blocks, evaluate_device_policy,
@@ -1104,6 +1106,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/vpn-api/inbounds":
             # Read-only inbound listing for the Inbounds page.
             # Never mutates config. Falls back to an empty list if config is unreadable.
+            # Includes client ids (connection credentials) — auth required.
+            if not self._require_auth():
+                return
             try:
                 self._json(200, {"inbounds": list_inbounds(), "ok": True})
             except Exception as e:

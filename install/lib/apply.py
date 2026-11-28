@@ -537,12 +537,14 @@ def self_check(p: Params, *, dashboard_url: str) -> list[tuple[str, bool, str]]:
     )
     add("Dashboard responds", check, dashboard_url)
     # vpn-api runs in python:3.12-slim (no curl) and listens only on the ailab
-    # network (:5900). Probe its public /vpn-api/stats from inside the container
-    # with python's stdlib.
+    # network (:5900). Probe /vpn-api/stats from inside the container with
+    # python's stdlib, authenticating with the container's own API token.
     add("vpn-api serving (:5900)",
         "docker exec vpn-api-v3 python3 -c "
-        "'import urllib.request,sys; "
-        "sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:5900/vpn-api/stats\",timeout=5).status==200 else 1)'")
+        "'import os,urllib.request,sys; "
+        "r=urllib.request.Request(\"http://127.0.0.1:5900/vpn-api/stats\","
+        "headers={\"Authorization\":\"Bearer \"+os.environ.get(\"API_AUTH_TOKEN\",\"\")}); "
+        "sys.exit(0 if urllib.request.urlopen(r,timeout=5).status==200 else 1)'")
     # Reality handshake to the decoy SNI. Probe 127.0.0.1 (not the public IP) so
     # the check reflects the install, not the cloud firewall: on EC2/VPS the host
     # usually can't reach its own public IP:443 unless the security group allows
