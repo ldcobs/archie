@@ -24,7 +24,8 @@ a community** on a host they control.
   CDN, high-throughput UDP, and native WireGuard), so clients connect reliably
   across different networks and censorship conditions.
 - **Access key management.** Create, edit, rotate, disable, and group keys.
-  Per-key traffic limits, expiry, and device policy are enforced automatically.
+  Per-key traffic limits, expiry, and the device limit are enforced
+  automatically; new devices and locations are flagged for your review.
 - **Invite & onboarding.** Generate a branded invite link or QR; the recipient
   self-provisions through a guided onboarding page with the right client app for
   their device. Invites can be delivered by email.

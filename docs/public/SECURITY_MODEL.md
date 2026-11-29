@@ -42,9 +42,11 @@ links) are intentionally public, because the token itself is the credential.
   when conditions clear.
 - **Live key control.** Keys can be blocked and restored against the running
   service without interrupting unrelated, already-connected users.
-- **Device policy.** Each key can require device approval, cap the number of
-  simultaneous devices, and automatically reject overflow connections while
-  preserving already-approved devices.
+- **Device policy.** Each key has a cap on simultaneous devices; connections
+  over the cap are rejected automatically while already-approved devices keep
+  working. New devices, new countries and other departures from a key's normal
+  pattern are shown for review — the operator approves or blocks them. They are
+  not blocked automatically.
 
 ---
 

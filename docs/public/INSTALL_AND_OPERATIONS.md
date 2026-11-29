@@ -103,7 +103,9 @@ Either way, the installer:
 ## 5. Day-to-day operations
 
 - **Access keys.** Create, group, rotate, disable, and delete keys. Set per-key
-  traffic limits, expiry, and device policy; enforcement is automatic.
+  traffic limits, expiry, and a device limit; those three are enforced
+  automatically. New devices, new countries and other unusual activity are
+  flagged for you to review and block — they are not blocked automatically.
 - **Invites.** Generate a branded invite link or QR code; the recipient
   self-provisions through the onboarding page. Resend access to an existing user
   at any time.
