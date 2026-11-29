@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import fs from 'fs';
+import { listAllClients } from '@/lib/xray-config';
+import { loadMeta } from '@/lib/user-meta';
 
 export interface HealthWarning {
   code: string;
@@ -119,17 +121,69 @@ async function checkVpnApi(): Promise<HealthWarning[]> {
   return warnings;
 }
 
+function checkKeyDrift(): HealthWarning[] {
+  const warnings: HealthWarning[] = [];
+
+  try {
+    const clients = listAllClients();
+    const metaStore = loadMeta();
+    const liveByUuid = new Map(clients.map(c => [c.id, c]));
+    const metaEntries = Object.values(metaStore);
+
+    for (const client of clients) {
+      const meta = metaStore[client.id];
+      if (!meta) {
+        warnings.push({
+          code: 'XRAY_KEY_MISSING_DASHBOARD_META',
+          severity: 'error',
+          message: `Xray contains ${client.email} (${client.id.slice(0, 8)}...) but dashboard metadata is missing.`,
+          fix: 'Reconcile the key before sharing it; subscriptions and QR generation now fail closed for this UUID.',
+        });
+      }
+    }
+
+    for (const meta of metaEntries) {
+      const live = liveByUuid.get(meta.uuid);
+      if (meta.disabled && live) {
+        warnings.push({
+          code: 'DISABLED_KEY_STILL_IN_XRAY',
+          severity: 'error',
+          message: `Disabled key ${meta.displayName || meta.uuid.slice(0, 8)} is still present in Xray config.`,
+          fix: 'Run disable again or reconcile Xray config/runtime before sharing links.',
+        });
+      } else if (!meta.disabled && !live) {
+        warnings.push({
+          code: 'DASHBOARD_KEY_MISSING_FROM_XRAY',
+          severity: 'error',
+          message: `Dashboard metadata for ${meta.displayName || meta.uuid.slice(0, 8)} exists, but the UUID is missing from Xray config.`,
+          fix: 'Re-enable, recreate, or delete the key so dashboard and Xray agree.',
+        });
+      }
+    }
+  } catch {
+    warnings.push({
+      code: 'KEY_DRIFT_CHECK_FAILED',
+      severity: 'error',
+      message: 'Could not compare dashboard metadata with Xray config.',
+      fix: 'Check XRAY_CFG, STATE_DIR, and dashboard database access.',
+    });
+  }
+
+  return warnings;
+}
+
 export async function GET(req: NextRequest) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
 
-  const [envWarnings, stateDirWarnings, vpnApiWarnings] = await Promise.all([
+  const [envWarnings, stateDirWarnings, keyDriftWarnings, vpnApiWarnings] = await Promise.all([
     Promise.resolve(checkEnv()),
     Promise.resolve(checkStateDir()),
+    Promise.resolve(checkKeyDrift()),
     checkVpnApi(),
   ]);
 
-  const warnings = [...envWarnings, ...stateDirWarnings, ...vpnApiWarnings];
+  const warnings = [...envWarnings, ...stateDirWarnings, ...keyDriftWarnings, ...vpnApiWarnings];
   const report: HealthReport = {
     ok: warnings.every(w => w.severity !== 'error'),
     warnings,

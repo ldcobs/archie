@@ -153,7 +153,7 @@ export default function ServerPageClient() {
       const expiredKeys = data.active?.filter(u => u.expired) ?? [];
       if (expiredKeys.length > 0) items.push({ level: 'warn', title: `${expiredKeys.length} expired key${expiredKeys.length > 1 ? 's' : ''}`, detail: 'Expired keys still exist in config. Review or remove them.', href: '/keys' });
       const unblocked = data.ssh_threats?.filter(t => !t.banned && !t.perm_blocked && t.count >= 10) ?? [];
-      if (unblocked.length > 0) items.push({ level: 'warn', title: `${unblocked.length} high-volume SSH attacker${unblocked.length > 1 ? 's' : ''} not banned`, detail: `${unblocked.length} IP${unblocked.length > 1 ? 's' : ''} with ≥10 attempts, not yet caught by fail2ban. Review and manually block in Security.`, href: '/security' });
+      if (unblocked.length > 0) items.push({ level: 'warn', title: `${unblocked.length} high-volume SSH attacker${unblocked.length > 1 ? 's' : ''} not banned`, detail: `${unblocked.map(t => `${t.ip} (${t.count})`).join(', ')} — ≥10 attempts, not yet caught by fail2ban. Open Security and press Block next to the address.`, href: '/security' });
     }
     return items;
   }, [h, data]);

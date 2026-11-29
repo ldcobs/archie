@@ -56,6 +56,9 @@ cp docker-compose.vpn.yml "$STAGE/"
 # it must ship in the package or an image-based install can't find it.
 cp docker-compose.release.yml "$STAGE/"
 mkdir -p "$STAGE/scripts"; cp scripts/apply-vpn-changes.sh "$STAGE/scripts/"
+# Host helpers the dashboard relies on: traffic/online reporter and the SSH
+# country filter. The installer rewrites their data-path placeholder.
+cp scripts/traffic_poller.py scripts/ssh-geo-allow.py "$STAGE/scripts/"
 cp LICENSE "$STAGE/"
 printf '%s\n' "$VERSION" > "$STAGE/VERSION"
 

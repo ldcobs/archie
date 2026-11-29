@@ -213,6 +213,9 @@ def parse_access(mock_devices=False):
         if (ip.startswith("10.") or ip.startswith("172.") or
                 ip.startswith("192.168.") or ip.startswith("127.")):
             continue
+        # The host's own address is a self-test from the server, never a user device.
+        if SERVER_IP and ip == SERVER_IP:
+            continue
 
         dest  = dest_m.group(1) if dest_m else "?"
         host  = dest.rsplit(":", 1)[0].strip("[]") if ":" in dest else dest
@@ -964,7 +967,9 @@ def add_user(email):
         new_id = str(_uuid.uuid4())
         clients.append({"id": new_id, "flow": "xtls-rprx-vision", "email": email})
         write_cfg(cfg)
-        return vless_uri(new_id, email), None
+    # Live-sync to running Xray via HandlerService (no restart needed).
+    xray_user_enable(email)
+    return vless_uri(new_id, email), None
 
 def remove_user(email):
     with _cfg_lock:
@@ -977,7 +982,9 @@ def remove_user(email):
         if len(cfg["inbounds"][0]["settings"]["clients"]) == original:
             return False, "User not found"
         write_cfg(cfg)
-        return True, None
+    # Live-sync to running Xray via HandlerService (no restart needed).
+    xray_user_disable(email)
+    return True, None
 
 # ── Live connection detection ─────────────────────────────────────────────────
 

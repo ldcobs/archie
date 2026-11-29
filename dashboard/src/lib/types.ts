@@ -167,6 +167,7 @@ export interface UserStat {
   vpnProtocol: VpnProtocol | null;
   online: boolean;
   status: 'online' | 'recent' | 'offline';
+  via?: string | null;   // protocol in use while online
   ips: IpInfo[];           // active last 5min
   ips_24h: IpInfo[];       // all today
   conns_5m: number;

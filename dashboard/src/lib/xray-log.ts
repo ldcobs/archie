@@ -4,6 +4,8 @@ import dns from 'dns/promises';
 import { geolocateBatch, ipInfo, geo } from './geo';
 import { loadKnownIps, saveKnownIps } from './devices';
 import { writeJsonFileAtomic } from './state-storage';
+import { serverConfig } from './server-config';
+import { loadOnlineSignals, resolveOnline, INBOUND_TAG_RE } from './online-status';
 import type { UserStat, Session, DeviceEstimate, IpInfo, TopDomainEntry } from './types';
 
 const LOG_ACCESS = process.env.LOG_ACCESS ?? '/var/log/xray/access.log';
@@ -268,6 +270,7 @@ export interface ParsedAccessLog {
     cActive: number;
     c24: number;
     last: Date | null;
+    lastTag: string | null;
     first: Date | null;
     domains: Map<string, number>;
   }>;
@@ -295,6 +298,7 @@ export async function parseAccessLog(
       cActive: 0,
       c24: 0,
       last: null,
+      lastTag: null,
       first: null,
       domains: new Map(),
     });
@@ -325,6 +329,22 @@ export async function parseAccessLog(
     const ip    = ipM[1];
     const port  = parseInt(ipM[2], 10);
     const email = emailM[1];
+    // The host's own address is a self-test from the server, never a user.
+    if (serverConfig.serverIp && ip === serverConfig.serverIp) continue;
+    // A private source is the local proxy in front of an inbound (Trojan TLS):
+    // the user was active, but the address is not theirs — keep the activity
+    // and the inbound, leave it out of every IP and device list.
+    if (/^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)) {
+      const pu = userStats.get(email);
+      if (pu) {
+        pu.c24++;
+        if (!pu.last || ts >= pu.last) { pu.last = ts; pu.lastTag = INBOUND_TAG_RE.exec(line)?.[1] ?? pu.lastTag; }
+        if (!pu.first || ts < pu.first) pu.first = ts;
+        if (age <= W5) pu.c5++;
+        if (age <= W_ACTIVE) pu.cActive++;
+      }
+      continue;
+    }
     const dest  = destM ? destM[1] : '?';
     const host  = dest.includes(':') ? dest.replace(/\[|\]/g, '').split(':').slice(0, -1).join(':') : dest;
 
@@ -335,7 +355,7 @@ export async function parseAccessLog(
       u.c24++;
       u.ips24h.add(ip);
       u.domains.set(host, (u.domains.get(host) ?? 0) + 1);
-      if (!u.last || ts > u.last) u.last = ts;
+      if (!u.last || ts >= u.last) { u.last = ts; u.lastTag = INBOUND_TAG_RE.exec(line)?.[1] ?? u.lastTag; }
       if (!u.first || ts < u.first) u.first = ts;
       if (age <= W5) { u.c5++; u.ips5m.add(ip); }
       if (age <= W_ACTIVE) u.cActive++;
@@ -418,6 +438,7 @@ export async function buildUserStats(
   if (knownIpsChanged) await saveKnownIps(knownIps);
   if (newIpStateChanged) saveNewIpState(newIpState);
 
+  const onlineSignals = loadOnlineSignals(now.getTime());
   const stats: UserStat[] = [];
   for (const email of users) {
     const u = userStats.get(email)!;
@@ -443,8 +464,17 @@ export async function buildUserStats(
     // auto-registered ones, which are trusted on a dumb first-come basis.
     const vouchedIps = new Set(devPolicy.approved_manual);
     const devEst    = buildDeviceEstimate(u.entries, now, blockedIps, vouchedIps);
-    const ips24hInfo = allIps24hInfo.filter(ip => !blockedIps.has(ip.ip));
-    const ips5mInfo  = [...u.ips5m].filter(ip => !blockedIps.has(ip)).map(ip => ipInfo(ip));
+    // Most recently used address first: the card shows the first one as "Last IP",
+    // so a phone that moves from Wi-Fi to mobile shows the mobile address at once.
+    const ipLastSeen = new Map<string, number>();
+    for (const e of u.entries) {
+      const t = e.ts.getTime();
+      if (t > (ipLastSeen.get(e.ip) ?? 0)) ipLastSeen.set(e.ip, t);
+    }
+    const byRecent = (a: { ip: string }, b: { ip: string }) =>
+      (ipLastSeen.get(b.ip) ?? 0) - (ipLastSeen.get(a.ip) ?? 0);
+    const ips24hInfo = allIps24hInfo.filter(ip => !blockedIps.has(ip.ip)).sort(byRecent);
+    const ips5mInfo  = [...u.ips5m].filter(ip => !blockedIps.has(ip)).map(ip => ipInfo(ip)).sort(byRecent);
 
     const topDomains: TopDomainEntry[] = [...u.domains.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -497,9 +527,9 @@ export async function buildUserStats(
     // Treat stale TCP sockets as offline if there has been no recent Xray activity.
     const userLiveIps = [...u.ips24h].filter(ip => liveIps.has(ip) && !blockedIps.has(ip));
     const lastActivityAgeSec = u.last ? (now.getTime() - u.last.getTime()) / 1000 : Infinity;
-    let status: UserStat['status'] = 'offline';
-    if (userLiveIps.length > 0 && lastActivityAgeSec <= W_ACTIVE) status = 'online';
-    else if (lastActivityAgeSec <= W5) status = 'recent';
+    // Online or offline only — see online-status.ts for the single rule.
+    const presence = resolveOnline(email, u.last ? u.last.getTime() : null, u.lastTag, onlineSignals, now.getTime());
+    const status: UserStat['status'] = presence.online ? 'online' : 'offline';
 
     stats.push({
       uuid,
@@ -508,11 +538,12 @@ export async function buildUserStats(
       vpnProtocol: null,    // filled in by stats route from xray config
       online: status === 'online',
       status,
+      via: presence.via,
       ips: ips5mInfo,
       ips_24h: ips24hInfo,
       conns_5m: u.c5,
       conns_24h: u.c24,
-      last_seen:  u.last?.toISOString()  ?? null,
+      last_seen:  presence.online ? now.toISOString() : (u.last?.toISOString() ?? null),
       first_seen: u.first?.toISOString() ?? null,
       top_domains: topDomains,
       sessions,

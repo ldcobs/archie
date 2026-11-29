@@ -29,6 +29,7 @@ from install.lib.apply import build_plan
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = REPO_ROOT / "docker-compose.vpn.yml"
+RELEASE_COMPOSE_FILE = REPO_ROOT / "docker-compose.release.yml"
 
 
 def _plan(p):
@@ -65,6 +66,11 @@ def _divergent_bind_mounts(compose: dict) -> dict[str, str]:
             if host != container and container.startswith("/"):
                 divergent[container] = host
     return divergent
+
+
+def _service_volumes(compose: dict, service: str) -> list[str]:
+    volumes = compose.get("services", {}).get(service, {}).get("volumes", []) or []
+    return [v for v in volumes if isinstance(v, str)]
 
 
 @pytest.mark.parametrize("mode_fixture", ["params_a", "params_b", "params_c"])
@@ -111,3 +117,23 @@ def test_host_steps_use_real_host_paths_not_container_paths(compose, mode_fixtur
                     f"on the host, and that's the path the host step needs:\n"
                     f"  {step.sh}"
                 )
+
+
+@pytest.mark.parametrize("compose_path", [COMPOSE_FILE, RELEASE_COMPOSE_FILE])
+@pytest.mark.parametrize("service", ["vpn-api-v3", "vpn-dashboard-v3"])
+def test_v3_services_mount_xray_config_directory(compose_path, service):
+    """V3 services must share the xray directory, never a single config.json bind.
+
+    The dashboard/API write config.json with tmp-file + rename semantics. Binding
+    only config.json can leave a container pinned to a stale inode after atomic
+    replacement, so every v3 writer/reader must mount /usr/local/etc/xray as the
+    directory backing /etc/xray.
+    """
+    compose_doc = yaml.safe_load(compose_path.read_text())
+    volumes = _service_volumes(compose_doc, service)
+
+    assert "/usr/local/etc/xray:/etc/xray:rw" in volumes
+    assert all(
+        not v.startswith("/usr/local/etc/xray/config.json:/etc/xray/config.json")
+        for v in volumes
+    )

@@ -72,11 +72,13 @@ def build_hysteria_unit() -> str:
 
 
 def build_traffic_poller_unit() -> str:
-    """Timer + oneshot for the Xray stats poller that writes traffic_daily.json.
+    """Timer + oneshot for the host-side poller.
 
-    Host-side cron today (not in the repo). The installer provides a systemd
-    timer equivalent so traffic ingestion doesn't depend on a hand-installed
-    crontab line. The poller binary itself is shipped with the api dir.
+    One run lasts most of a minute: it samples Xray's per-user counters every
+    15 seconds and writes traffic_daily.json, traffic_live.json and
+    hysteria_online.json into the state directory. The dashboard decides who is
+    online from those reports and ignores one older than 90 seconds, so the
+    timer must fire every minute. The script is staged at scripts/.
     """
     service = (
         "[Unit]\n"
@@ -85,8 +87,8 @@ def build_traffic_poller_unit() -> str:
         "\n"
         "[Service]\n"
         "Type=oneshot\n"
-        "ExecStart=/usr/bin/python3 /opt/archie/vpn-api-v3/traffic_poller.py\n"
-        "WorkingDirectory=/opt/archie/vpn-api-v3\n"
+        "ExecStart=/usr/bin/python3 /opt/archie/scripts/traffic_poller.py\n"
+        "WorkingDirectory=/opt/archie\n"
         "\n"
         "[Install]\n"
         "WantedBy=multi-user.target\n"
@@ -97,13 +99,11 @@ def build_traffic_poller_unit() -> str:
 def build_traffic_poller_timer() -> str:
     return (
         "[Unit]\n"
-        "Description=Run Archie traffic poller every 15 minutes\n"
+        "Description=Run Archie traffic poller every minute\n"
         "\n"
         "[Timer]\n"
-        "OnBootSec=2min\n"
-        "OnUnitActiveSec=15min\n"
-        "AccuracySec=30s\n"
-        "Persistent=true\n"
+        "OnCalendar=minutely\n"
+        "AccuracySec=1s\n"
         "\n"
         "[Install]\n"
         "WantedBy=timers.target\n"

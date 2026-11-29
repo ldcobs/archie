@@ -7,6 +7,7 @@ import { apiUrl, BASE_PATH } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme-client';
+import SshCountryAccess from '@/components/SshCountryAccess';
 
 type PolicyMode = 'temp-ban' | 'permanent-deny';
 type ThreatStatus = 'permanent' | 'temp' | 'detected';
@@ -423,11 +424,15 @@ function AttackSourcesMapWithMarkers({ markers }: { markers: MapMarker[] }) {
 }
 
 const RECENT_ATTACKERS_VISIBLE_ROWS = 8;
-const RECENT_ATTACKERS_GRID = '1.4fr 1.1fr 1.4fr 0.55fr 0.65fr 0.85fr 1.05fr';
+const RECENT_ATTACKERS_GRID = '2fr 1.1fr 1.3fr 0.55fr 0.65fr 0.85fr 1.05fr';
 
 function RecentAttackersTable({
   rows,
+  bulkIps,
 }: {
+  // Every "detected" (not yet blocked) address, for the block-all control —
+  // the summary view renders only the first few rows.
+  bulkIps: string[];
   rows: Array<{
     flag: string;
     ip: string;
@@ -440,8 +445,63 @@ function RecentAttackersTable({
   }>;
 }) {
   const { t } = useI18n();
+  // Block / unblock is queued and applied by the host within a minute, so the
+  // row keeps a local "queued" state until the next data refresh confirms it.
+  const [queued, setQueued] = useState<Record<string, 'block' | 'unblock' | 'error'>>({});
+  const toggleBlock = async (ip: string, blocked: boolean) => {
+    const message = blocked ? t('threat.removeBlock', { ip }) : t('threat.addBlock', { ip });
+    if (!window.confirm(message)) return;
+    try {
+      const response = await fetch(apiUrl(`/api/block/${ip}`), blocked
+        ? { method: 'DELETE' }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      setQueued((current) => ({ ...current, [ip]: response.ok ? (blocked ? 'unblock' : 'block') : 'error' }));
+    } catch {
+      setQueued((current) => ({ ...current, [ip]: 'error' }));
+    }
+  };
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkTargets = bulkIps.filter((ip) => queued[ip] !== 'block');
+  const blockAllDetected = async () => {
+    if (bulkTargets.length === 0) return;
+    if (!window.confirm(t('security.blockAllConfirm', { count: String(bulkTargets.length) }))) return;
+    setBulkBusy(true);
+    // One at a time: each request appends to the same host queue file.
+    for (const ip of bulkTargets) {
+      try {
+        const response = await fetch(apiUrl(`/api/block/${ip}`), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        setQueued((current) => ({ ...current, [ip]: response.ok ? 'block' : 'error' }));
+      } catch {
+        setQueued((current) => ({ ...current, [ip]: 'error' }));
+      }
+    }
+    setBulkBusy(false);
+  };
   return (
     <>
+      {bulkIps.length > 0 ? (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 14px 10px' }}>
+          <button
+            type="button"
+            disabled={bulkBusy || bulkTargets.length === 0}
+            onClick={blockAllDetected}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 7,
+              border: '1px solid var(--danger, #ef6b5e)',
+              background: 'transparent',
+              cursor: bulkBusy || bulkTargets.length === 0 ? 'default' : 'pointer',
+              opacity: bulkBusy || bulkTargets.length === 0 ? 0.6 : 1,
+              ...mono(11, 800, 'var(--danger, #ef6b5e)'),
+              textTransform: 'uppercase',
+            }}
+          >
+            {bulkBusy || bulkTargets.length === 0
+              ? t('security.blockQueued')
+              : t('security.blockAllDetected', { count: String(bulkTargets.length) })}
+          </button>
+        </div>
+      ) : null}
       <div
         style={{
           display: 'grid',
@@ -478,6 +538,38 @@ function RecentAttackersTable({
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, paddingRight: 12 }}>
               <span style={{ fontSize: 17, lineHeight: 1, flexShrink: 0 }}>{row.flag}</span>
               <span style={{ ...mono(13, 800, 'var(--text-bright)'), whiteSpace: 'nowrap' }}>{row.ip}</span>
+              {(() => {
+                const blocked = row.status === 'permanent';
+                const state = queued[row.ip];
+                const pending = (state === 'block' && !blocked) || (state === 'unblock' && blocked);
+                const label = pending ? t('security.blockQueued')
+                  : state === 'error' ? t('security.blockFailed')
+                  : blocked ? t('security.unblockIp') : t('security.blockIp');
+                const color = blocked ? 'var(--text-dim)' : 'var(--danger, #ef6b5e)';
+                return (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => toggleBlock(row.ip, blocked)}
+                    title={blocked ? t('threat.removeBlockTitle', { ip: row.ip }) : t('threat.addBlockTitle', { ip: row.ip })}
+                    style={{
+                      marginLeft: 'auto',
+                      flexShrink: 0,
+                      padding: '4px 10px',
+                      borderRadius: 7,
+                      border: `1px solid ${color}`,
+                      background: 'transparent',
+                      cursor: pending ? 'default' : 'pointer',
+                      opacity: pending ? 0.6 : 1,
+                      whiteSpace: 'nowrap',
+                      ...mono(10, 800, color),
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })()}
             </div>
             <div
               style={{
@@ -914,6 +1006,10 @@ function SecurityShell() {
       };
     });
   }, [sshThreats, t]);
+  const detectedIps = useMemo(
+    () => recentAttackers.filter((row) => row.status === 'detected').map((row) => row.ip),
+    [recentAttackers]
+  );
   const hasOverflowAttackers = recentAttackers.length > RECENT_ATTACKERS_VISIBLE_ROWS;
   const visibleRecentAttackers = hasOverflowAttackers
     ? recentAttackers.slice(0, RECENT_ATTACKERS_VISIBLE_ROWS)
@@ -1065,9 +1161,11 @@ function SecurityShell() {
                   </div>
                 )}
               </div>
-              <RecentAttackersTable rows={visibleRecentAttackers} />
+              <RecentAttackersTable rows={visibleRecentAttackers} bulkIps={detectedIps} />
             </section>
           </div>
+
+          <SshCountryAccess />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.65fr 0.9fr', gap: 12, marginTop: 12 }}>
             <section style={{ borderRadius: 12, border: '1px solid var(--border-subtle)', overflow: 'hidden', background: 'var(--surface)' }}>
@@ -1471,7 +1569,7 @@ function SecurityShell() {
                 WebkitOverflowScrolling: 'touch',
               }}
             >
-              <RecentAttackersTable rows={recentAttackers} />
+              <RecentAttackersTable rows={recentAttackers} bulkIps={detectedIps} />
             </div>
           </div>
         </div>

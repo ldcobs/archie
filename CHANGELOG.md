@@ -3,6 +3,34 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## Unreleased — on `main`, not yet packaged
+
+These changes are in the source on `main`. They are **not** in a release
+package yet: the installer still installs v0.1.6. They are covered by the
+automated tests and a preview run of the installer; they have **not** been
+installed on a fresh server.
+
+- **Dashboard — online status.** A user is shown as *Online · protocol* or
+  *Offline*, nothing in between. Online means data moved in the last minute on
+  any protocol, including Hysteria2. The key badge appears only when a key
+  cannot connect (disabled or expired).
+- **Dashboard — "Last IP"** is the address used most recently, so a device that
+  moves from Wi-Fi to a mobile network is shown correctly at once.
+- **Devices.** The server's own address is never counted as a user device.
+- **Security page — SSH access by country.** Optionally allow SSH logins only
+  from chosen countries. VPN ports are never filtered. Ships switched off; the
+  server's own address is always allowed.
+- **Security page.** Block / Unblock button beside each detected address, and
+  "Block all detected". SSH protection thresholds set in the dashboard are now
+  enforced on the host.
+- **Hysteria2 users follow the user list.** Creating a user or rotating a key
+  updates the Hysteria2 credentials automatically.
+- **Key access hardening.** Subscription, QR and WireGuard-profile links refuse
+  keys that are disabled, expired or unknown to the server.
+- **Installer.** Ships the host traffic reporter (runs every minute) and the
+  SSH country filter, with paths set for the install directory; installs their
+  dependencies without failing the install if a package is unavailable.
+
 ## v0.1.6 — 2026-11-28
 
 **Security fix — update recommended for every install.**

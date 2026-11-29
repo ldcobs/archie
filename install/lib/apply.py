@@ -307,13 +307,25 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
     if not p.no_firewall:
         steps.extend(_ufw_steps(p))
 
-    # ── 9. optional traffic poller timer ──────────────────────────────────
-    # Some installs do not ship the traffic poller yet. Traffic accounting is
-    # runtime telemetry, not an install-readiness dependency, so never leave a
-    # failing timer behind when the script is absent.
+    # ── 9. traffic poller timer + host helper dependencies ────────────────
+    # The poller talks to Xray's stats API over gRPC and the SSH country filter
+    # loads nftables rules. Both are runtime telemetry / optional hardening, not
+    # install-readiness dependencies: a missing package must not fail the
+    # install, so this step never errors.
+    _, install_prefix = _pkg_cmds(p)
+    steps.append(Step(
+        "helper-deps", "install host helper dependencies (best effort)",
+        f"{install_prefix} python3-grpcio nftables >/dev/null 2>&1 || "
+        "echo 'note: python3-grpcio/nftables not installed — traffic totals "
+        "or the SSH country filter may be unavailable'",
+    ))
+    # Never leave a failing timer behind when the script is absent.
     steps.append(Step(
         "poller-timer", "enable traffic poller if shipped",
-        "if test -f /opt/archie/vpn-api-v3/traffic_poller.py; then "
+        # Enable only when the script is present AND its gRPC module imports;
+        # otherwise the unit would fail once a minute.
+        "if test -f /opt/archie/scripts/traffic_poller.py && "
+        "python3 -c 'import grpc' >/dev/null 2>&1; then "
         "systemctl enable --now archie-traffic-poller.timer; "
         "else "
         # Absent: stop+disable the timer AND the service, then clear any failed

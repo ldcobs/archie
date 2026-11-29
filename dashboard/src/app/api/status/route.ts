@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import { requireApiRole } from '@/lib/auth';
 import { listAllClients as listClients } from '@/lib/xray-config';
-import { getActiveIps } from '@/lib/live-connections';
+import { serverConfig } from '@/lib/server-config';
+import { loadOnlineSignals, resolveOnline, INBOUND_TAG_RE } from '@/lib/online-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,26 +11,22 @@ export const dynamic = 'force-dynamic';
  * Lightweight status endpoint — returns ONLY online/offline per user.
  * Designed for fast polling (every 5s).
  *
- * Combines two signals to avoid stale-TCP false positives:
- *  1. Live TCP table (kernel) — who has an open socket on port 443
- *  2. Recent Xray access log — last activity timestamp per user
- *
- * A user is ONLINE only if they have a live TCP connection AND
- * log activity within the last STALE_THRESHOLD seconds.
- * This prevents showing "online" for hours after an ungraceful disconnect.
+ * The decision itself lives in lib/online-status.ts and is shared with the
+ * full stats, so the card and this poll always agree. This route only gathers
+ * the inputs: last log line per user, its inbound, and live Reality sockets.
  */
 
 const LOG_ACCESS      = process.env.LOG_ACCESS ?? '/var/log/xray/access.log';
 const TAIL_SIZE       = 2_000_000; // keep parity with full stats parser so online mapping does not lag
-const STALE_THRESHOLD = 120;     // 2 minutes — if no log activity, TCP is stale
 
 
 /**
  * Read recent log: build IP→email mapping AND track last-seen timestamp per email.
  */
-function parseRecentLog(): { ipMap: Map<string, string>; lastActivity: Map<string, Date> } {
+function parseRecentLog(): { ipMap: Map<string, string>; lastActivity: Map<string, Date>; lastTag: Map<string, string> } {
   const ipMap       = new Map<string, string>();
   const lastActivity = new Map<string, Date>();
+  const lastTag      = new Map<string, string>();
 
   try {
     const fd   = fs.openSync(LOG_ACCESS, 'r');
@@ -49,6 +46,8 @@ function parseRecentLog(): { ipMap: Map<string, string>; lastActivity: Map<strin
       if (!ipM || !emailM) continue;
 
       const email = emailM[1];
+      // The host's own address is a self-test from the server, never a user.
+      if (serverConfig.serverIp && ipM[1] === serverConfig.serverIp) continue;
       ipMap.set(ipM[1], email);
 
       // Parse timestamp for last-activity tracking
@@ -56,13 +55,17 @@ function parseRecentLog(): { ipMap: Map<string, string>; lastActivity: Map<strin
       if (tsM) {
         const ts = new Date(tsM[1].replace(/\//g, '-').replace(' ', 'T') + 'Z');
         const prev = lastActivity.get(email);
-        if (!prev || ts > prev) lastActivity.set(email, ts);
+        if (!prev || ts >= prev) {
+          lastActivity.set(email, ts);
+          const tag = INBOUND_TAG_RE.exec(line)?.[1];
+          if (tag) lastTag.set(email, tag);
+        }
       }
     }
   } catch {
     // Log not available
   }
-  return { ipMap, lastActivity };
+  return { ipMap, lastActivity, lastTag };
 }
 
 export async function GET(req: NextRequest) {
@@ -73,25 +76,14 @@ export async function GET(req: NextRequest) {
     const now      = Date.now();
     const clients  = listClients();
     const emails   = clients.map(c => c.email);
-    const liveIps  = getActiveIps();
-    const { ipMap, lastActivity } = parseRecentLog();
-
-    // Map live TCP IPs to emails
-    const tcpOnline = new Set<string>();
-    for (const ip of liveIps) {
-      const email = ipMap.get(ip);
-      if (email && emails.includes(email)) {
-        tcpOnline.add(email);
-      }
-    }
+    const { lastActivity, lastTag } = parseRecentLog();
+    const signals = loadOnlineSignals(now);
 
     const users = emails.map(email => {
-      const hasTcp    = tcpOnline.has(email);
       const lastTs    = lastActivity.get(email);
-      const ageSec    = lastTs ? (now - lastTs.getTime()) / 1000 : Infinity;
-      const online = hasTcp && ageSec <= STALE_THRESHOLD;
+      const { online, via } = resolveOnline(email, lastTs ? lastTs.getTime() : null, lastTag.get(email) ?? null, signals, now);
 
-      return { email, online };
+      return { email, online, via };
     });
 
     return NextResponse.json(

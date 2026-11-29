@@ -34,9 +34,12 @@ def test_hysteria_unit_has_no_invalid_prestart():
     assert "ExecStartPre" not in unit
 
 
-def test_traffic_poller_timer_15min():
+def test_traffic_poller_timer_every_minute():
+    # The dashboard ignores an online report older than 90 seconds, so the
+    # poller has to run every minute (it samples every 15 s inside the run).
     timer = gen_systemd.build_traffic_poller_timer()
-    assert "OnUnitActiveSec=15min" in timer
+    assert "OnCalendar=minutely" in timer
+    assert "15min" not in timer
     assert "WantedBy=timers.target" in timer
 
 
@@ -48,5 +51,5 @@ def test_apply_changes_unit_calls_shell_script():
 
 def test_traffic_poller_service_runs_python():
     unit = gen_systemd.build_traffic_poller_unit()
-    assert "traffic_poller.py" in unit
+    assert "/opt/archie/scripts/traffic_poller.py" in unit
     assert "Type=oneshot" in unit

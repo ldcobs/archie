@@ -157,7 +157,7 @@ services:
       - ./vpn-dashboard-v3/data:/app/data
       - /var/log/xray:/var/log/xray:ro
       - /var/log:/var/log/host:ro
-      - /usr/local/etc/xray/config.json:/etc/xray/config.json:rw
+      - /usr/local/etc/xray:/etc/xray:rw
       - /etc/letsencrypt:/host_certs:ro
     networks:
       ailab:

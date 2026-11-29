@@ -335,7 +335,7 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
   const riskColor = riskCode === 'high' ? 'var(--red)' : riskCode === 'medium' ? 'var(--yellow)' : 'var(--green)';
 
   // ── Connectivity badge style ──
-  const statusLabel = isOnline ? t('user.online') : isRecent ? t('user.recent') : t('user.offline');
+  const statusLabel = isOnline ? (u.via ? `${t('user.online')} · ${u.via}` : t('user.online')) : isRecent ? t('user.recent') : t('user.offline');
   const statusColor = isOnline ? 'var(--green)' : isRecent ? 'var(--yellow)' : 'var(--text-dim)';
   const statusBorder = isOnline ? 'var(--green)' : isRecent ? 'var(--yellow)' : 'var(--border)';
   const statusBg    = isOnline ? 'var(--green-dim)'  : isRecent ? 'var(--yellow-dim)' : 'var(--surface-hover)';
@@ -508,14 +508,15 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
             }}>
               {statusLabel}
             </span>
-            <span style={{
+            {/* Key badge only when the key cannot connect, so green means "online" and nothing else. */}
+            {keyState !== 'active' && <span style={{
               fontSize: 10, padding: '4px 10px', borderRadius: 999,
               textTransform: 'uppercase' as const, letterSpacing: 0.8, fontWeight: 700,
               background: `color-mix(in srgb, ${keyStateColor} 14%, transparent)`,
               color: keyStateColor, border: `1px solid color-mix(in srgb, ${keyStateColor} 55%, transparent)`,
             }} title={t('legend.activeMeans')}>
               {keyStateLabel}
-            </span>
+            </span>}
             <Btn small variant="ghost" onClick={() => setQrOpen(true)} style={{ fontSize: 13, color: 'var(--text-faint)' }}>⬜</Btn>
             <Btn small variant="ghost" onClick={() => onEdit(u)} style={{ color: 'var(--accent)', border: '1px solid var(--border)' }}>✎</Btn>
             <Btn small variant="ghost" style={{ color: 'var(--red)', border: '1px solid var(--red-dim)' }} onClick={() => onDelete(u.email)}>🗑</Btn>

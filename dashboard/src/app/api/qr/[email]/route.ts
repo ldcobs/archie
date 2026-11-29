@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { requireApiRole } from '@/lib/auth';
-import { emailToUuid, vlessUri } from '@/lib/xray-config';
+import { emailToUuid, listAllClients as listClients, vlessUri } from '@/lib/xray-config';
 import { serverConfig } from '@/lib/server-config';
 import { findMockUser, shouldServeMockData } from '@/lib/mock-data';
+import { loadMeta } from '@/lib/user-meta';
+import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +29,16 @@ export async function GET(
 
   if (!uuid) {
     return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  }
+
+  if (!mockUser) {
+    const access = resolveKeyAccess(uuid, listClients(), loadMeta());
+    if (!access.ok) {
+      return NextResponse.json(
+        goneKeyResponse(access.message, { reason: access.reason }),
+        { status: 410 },
+      );
+    }
   }
 
   const useSub = url.searchParams.get('sub') === '1';

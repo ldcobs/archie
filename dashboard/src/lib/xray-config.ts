@@ -160,7 +160,10 @@ export function wireguardConf(email: string): string | null {
 
 function hysteria2Uri(email: string, uuid: string, label: string): string {
   const user = email.split('@')[0];
-  return `hysteria2://${encodeURIComponent(user)}:${uuid}@${SERVER_IP}:2096?sni=${SERVER_DOMAIN}&insecure=0#${encodeURIComponent(label)}`;
+  // insecure=1: like Trojan TLS, this endpoint presents the CDN origin
+  // certificate, which client devices do not trust; with insecure=0 every
+  // client refused the connection.
+  return `hysteria2://${encodeURIComponent(user)}:${uuid}@${SERVER_IP}:2096?sni=${SERVER_DOMAIN}&insecure=1#${encodeURIComponent(label)}`;
 }
 
 function shadowsocksUri(uuid: string, label: string): string {

@@ -3,6 +3,7 @@ import { listAllClients as listClients, protocolUri } from '@/lib/xray-config';
 import { serverConfig } from '@/lib/server-config';
 import { loadMeta, patchMeta } from '@/lib/user-meta';
 import { toClashYaml, toSingBoxJson } from '@/lib/sub-formats';
+import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,12 +55,23 @@ export async function GET(
   const format = new URL(req.url).searchParams.get('format') ?? 'raw';
 
   const clients = listClients();
-  const client = clients.find(c => c.id === uuid);
-  if (!client) {
-    return new NextResponse('Not found', { status: 404 });
+  const metaStore = loadMeta();
+  const access = resolveKeyAccess(uuid, clients, metaStore);
+  if (!access.ok) {
+    return NextResponse.json(
+      goneKeyResponse(access.message, { reason: access.reason }),
+      {
+        status: 410,
+        headers: {
+          'Cache-Control': 'no-store',
+          'Profile-Update-Interval': '6',
+          'Subscription-Userinfo': 'expire=0',
+        },
+      },
+    );
   }
 
-  const metaStore = loadMeta();
+  const client = access.client;
   const meta = metaStore[uuid];
 
   // Log subscription fetch
@@ -71,21 +83,6 @@ export async function GET(
       detectedClient:   detectClient(ua),
       detectedClientRaw: ua.slice(0, 200),
     });
-  }
-
-  if (meta?.expiresAt) {
-    const expired = new Date(meta.expiresAt).getTime() < Date.now();
-    if (expired) {
-      const empty = Buffer.from('# Key expired\n').toString('base64');
-      return new NextResponse(empty, {
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Cache-Control': 'no-store',
-          'Profile-Update-Interval': '6',
-          'Subscription-Userinfo': 'expire=0',
-        },
-      });
-    }
   }
 
   const label = meta?.displayName

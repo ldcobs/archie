@@ -206,8 +206,7 @@ export default function ConnectionsPageClient() {
     const f = fast?.users?.find(x => x.email === u.email);
     if (!f) return u;
     if (f.online) return { ...u, online: true, status: 'online' as const };
-    if (u.status === 'online') return { ...u, online: false, status: 'recent' as const };
-    return u;
+    return { ...u, online: false, status: 'offline' as const };
   }), [data?.active, fast?.users]);
 
   const rows = useMemo(() => allUsers.filter(u => {

@@ -13,6 +13,9 @@ Layout produced (relative to staging root):
     vpn-dashboard-v3/                 # copy of repo dashboard/
     vpn-dashboard-v3/.env.production  # NEXT_PUBLIC_* baked into the build
     scripts/apply-vpn-changes.sh      # host-side applier (copied from repo)
+    scripts/traffic_poller.py         # host-side traffic + online-status reporter
+    ssh-geo-allow.py                  # host-side SSH country filter (off by default)
+    ssh-geo-allow.json                # its host configuration
     nginx/nginx.conf                  # generated per mode
     nginx/conf.d/archie.conf          # generated per mode
     nginx/html/index.html
@@ -112,6 +115,7 @@ def _copy_repo_files(p: Params, staging: Path) -> None:
             v3_dir=f"{p.install_dir}/state",
             v2_dir=f"{p.install_dir}/state-v2-unused",
         )
+        _stage_host_helpers(p, repo, staging, v3_dir=f"{p.install_dir}/state")
         return
 
     # ── source build path (dev / prod) — unchanged ──
@@ -152,6 +156,7 @@ def _copy_repo_files(p: Params, staging: Path) -> None:
         v3_dir=f"{p.install_dir}/vpn-api-v3",
         v2_dir=f"{p.install_dir}/vpn-api-v3",
     )
+    _stage_host_helpers(p, repo, staging, v3_dir=f"{p.install_dir}/vpn-api-v3")
 
 
 def _stage_apply_script(p: Params, repo: Path, staging: Path, *, v3_dir: str, v2_dir: str) -> None:
@@ -176,6 +181,46 @@ def _stage_apply_script(p: Params, repo: Path, staging: Path, *, v3_dir: str, v2
     text = text.replace("__ARCHIE_DATA__", str(p.install_dir))
     target.write_text(text)
     target.chmod(0o755)
+
+
+def _stage_host_helpers(p: Params, repo: Path, staging: Path, *, v3_dir: str) -> None:
+    """Stage the two host-side helpers the dashboard depends on.
+
+    ``scripts/traffic_poller.py`` writes the traffic totals and the two "who is
+    online" reports into the state directory; without it the dashboard has no
+    traffic figures and Hysteria2 users always show offline. It is run every
+    minute by ``archie-traffic-poller.timer``.
+
+    ``ssh-geo-allow.py`` applies the Security page's "SSH access by country"
+    choice. It lands in the install dir root, where the applier script looks for
+    it. It ships switched **off**: the staged ``ssh-geo-allow.json`` says
+    ``enabled: false``, so nothing is filtered until the operator turns it on in
+    the dashboard. The host's own address is always allowed, which keeps the
+    documented way back in (connect to the VPN first, then SSH).
+
+    Both files carry the same ``__ARCHIE_DATA__`` placeholder as the applier.
+    ``v3_dir`` is the state directory (``vpn-api-v3/`` for a source build,
+    ``state/`` for pre-built images).
+    """
+    def rewrite(text: str) -> str:
+        text = text.replace("__ARCHIE_DATA__/vpn-api-v3", v3_dir)
+        return text.replace("__ARCHIE_DATA__", str(p.install_dir))
+
+    poller_src = repo / "scripts" / "traffic_poller.py"
+    if poller_src.exists():
+        target = staging / "scripts" / "traffic_poller.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rewrite(poller_src.read_text()))
+        target.chmod(0o755)
+
+    geo_src = repo / "scripts" / "ssh-geo-allow.py"
+    if geo_src.exists():
+        target = staging / "ssh-geo-allow.py"
+        target.write_text(rewrite(geo_src.read_text()))
+        target.chmod(0o755)
+        always = [p.server_ip] if p.server_ip else []
+        write_json(staging / "ssh-geo-allow.json",
+                   {"enabled": False, "countries": [], "always_allow": always})
 
 
 def _emit_env(p: Params, staging: Path) -> None:
@@ -311,8 +356,9 @@ def _emit_manifest(p: Params, staging: Path) -> None:
             else "none"
         ),
         "apply_notes": [
-            "traffic_poller.py is optional; apply enables the timer only when "
-            "the script is shipped.",
+            "traffic_poller.py runs every minute (archie-traffic-poller.timer); "
+            "apply enables the timer only when the script is present.",
+            "ssh-geo-allow.py ships switched off; the dashboard turns it on.",
             "geoip.dat / geosite.dat must be downloaded by the apply step.",
             "Mode A: self-signed hysteria cert staged under host/hysteria/.",
             "Mode B/C: operator must stage CF Origin / LE certs.",

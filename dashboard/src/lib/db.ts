@@ -66,6 +66,9 @@ function applySchema(db: Database.Database): void {
 function importAuthUsersFromJson(db: Database.Database): void {
   const jsonPath = path.join(DATA_DIR, 'auth_users.json');
   if (!fs.existsSync(jsonPath)) return;
+  // Import only into an empty table: once the database is in use it is the
+  // source of truth, and re-importing would resurrect deleted accounts.
+  if ((db.prepare('SELECT COUNT(*) AS n FROM auth_users').get() as { n: number }).n > 0) return;
   try {
     const users = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) as Array<{
       id: string; username: string; displayName: string; role: string;
@@ -88,6 +91,9 @@ function importAuthUsersFromJson(db: Database.Database): void {
 function importUserMetaFromJson(db: Database.Database): void {
   const jsonPath = path.join(DATA_DIR, 'user_meta.json');
   if (!fs.existsSync(jsonPath)) return;
+  // Import only into an empty table: re-importing on every start brought back
+  // records that had been deleted or whose key had since been rotated.
+  if ((db.prepare('SELECT COUNT(*) AS n FROM user_meta').get() as { n: number }).n > 0) return;
   try {
     const store = JSON.parse(fs.readFileSync(jsonPath, 'utf8')) as Record<string, {
       uuid: string; displayName: string; group: string; isOwner?: boolean;
@@ -126,7 +132,7 @@ export function getDb(): Database.Database {
     _db.pragma('foreign_keys = ON');
     applySchema(_db);
     applyMigrations(_db);
-    // One-time idempotent import from legacy JSON files (INSERT OR IGNORE)
+    // One-time import from legacy JSON files (skipped once a table has rows)
     importAuthUsersFromJson(_db);
     importUserMetaFromJson(_db);
   }

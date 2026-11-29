@@ -61,7 +61,9 @@ def test_mode_a_full_tree(staging):
                 "host/wireguard/wg0.conf", "host/wireguard/clients.json",
                 "host/systemd/xray.service", "host/systemd/hysteria-server.service",
                 "vpn-dashboard-v3/.env.production",
-                "scripts/apply-vpn-changes.sh"]:
+                "scripts/apply-vpn-changes.sh",
+                "scripts/traffic_poller.py",
+                "ssh-geo-allow.py", "ssh-geo-allow.json"]:
         assert (staging / rel).exists(), f"missing {rel}"
     # mode A has no nginx
     assert not (staging / "nginx").exists()
@@ -80,6 +82,39 @@ def test_mode_a_apply_script_paths_rewritten(staging):
     text = (staging / "scripts/apply-vpn-changes.sh").read_text()
     assert "__ARCHIE_DATA__" not in text  # placeholder must be rewritten to the data dir
     assert "/opt/archie" in text
+
+
+def test_mode_a_host_helpers_staged_with_install_paths(staging):
+    import os
+    import py_compile
+    from install.lib.assemble_install_dir import assemble
+    assemble(_make_params(staging, "A"))
+    poller = staging / "scripts/traffic_poller.py"
+    geo = staging / "ssh-geo-allow.py"
+    for f in (poller, geo):
+        text = f.read_text()
+        assert "__ARCHIE_DATA__" not in text, f.name
+        py_compile.compile(str(f), doraise=True)
+    # the poller writes where the dashboard reads (source build: vpn-api-v3/)
+    assert '"/opt/archie/vpn-api-v3/traffic_daily.json"' in poller.read_text()
+    geo_text = geo.read_text()
+    assert '"/opt/archie/ssh-geo-allow.json"' in geo_text
+    assert '"/opt/archie/vpn-api-v3"' in geo_text
+    # the applier only calls the filter when it is executable
+    assert os.access(geo, os.X_OK)
+    assert "/opt/archie/ssh-geo-allow.py" in (staging / "scripts/apply-vpn-changes.sh").read_text()
+
+
+def test_mode_a_ssh_country_filter_ships_switched_off(staging):
+    from install.lib.assemble_install_dir import assemble
+    p = _make_params(staging, "A")
+    assemble(p)
+    conf = json.loads((staging / "ssh-geo-allow.json").read_text())
+    # Off until the operator turns it on in the dashboard; the host's own
+    # address is always allowed so "connect to the VPN, then SSH" keeps working.
+    assert conf["enabled"] is False
+    assert conf["countries"] == []
+    assert conf["always_allow"] == [p.server_ip]
 
 
 def test_mode_a_manifest(staging):

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { listAllClients as listClients, wireguardConf } from '@/lib/xray-config';
+import { loadMeta } from '@/lib/user-meta';
+import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,11 +12,16 @@ export async function GET(
   const { token } = await params;
 
   const clients = listClients();
-  const client = clients.find(c => c.id === token);
-  if (!client) {
-    return new NextResponse('Not found', { status: 404 });
+  const metaStore = loadMeta();
+  const access = resolveKeyAccess(token, clients, metaStore);
+  if (!access.ok) {
+    return NextResponse.json(
+      goneKeyResponse(access.message, { reason: access.reason }),
+      { status: 410 },
+    );
   }
 
+  const client = access.client;
   const conf = wireguardConf(client.email);
   if (!conf) {
     return new NextResponse('WireGuard config not available for this user', { status: 404 });

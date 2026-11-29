@@ -11,7 +11,7 @@ import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme-client';
 
 const fetcher = fetchJson;
-interface FastStatus { users: { email: string; online: boolean }[]; ts: number }
+interface FastStatus { users: { email: string; online: boolean; via?: string | null }[]; ts: number }
 type ThreatWindow = '24h' | '7d';
 
 // ── UTC clock ─────────────────────────────────────────────────────────────────
@@ -739,9 +739,8 @@ export default function Dashboard() {
   const mergedActive = (data?.active ?? []).map(u => {
     const fast = fastStatus?.users?.find(f => f.email === u.email);
     if (!fast) return u;
-    if (fast.online) return { ...u, online: true, status: 'online' as const };
-    if (u.status === 'online') return { ...u, online: false, status: 'recent' as const };
-    return { ...u, online: false, status: u.status };
+    if (fast.online) return { ...u, online: true, status: 'online' as const, via: fast.via ?? u.via };
+    return { ...u, online: false, status: 'offline' as const, via: null };
   });
 
   const [middleOpen,  setMiddleOpen]  = useState(true);
@@ -1077,7 +1076,7 @@ export default function Dashboard() {
         {/* Connectivity: is the client connected right now */}
         <div style={{ fontSize: 10, color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, color: 'var(--text-dim)' }}>{t('legend.connectivity')}</span>
-          {[[t('user.online'),'var(--green)'],[t('user.recent'),'var(--yellow)'],[t('user.offline'),'var(--text-faint)']].map(([l,c]) => (
+          {[[t('user.online'),'var(--green)'],[t('user.offline'),'var(--text-faint)']].map(([l,c]) => (
             <span key={l} style={{ marginLeft: 8 }}><span style={{ color: c }}>●</span> {l}</span>
           ))}
           <span style={{ marginLeft: 8, fontStyle: 'italic', opacity: 0.8 }}>— {t('legend.onlineMeans')}</span>
@@ -1086,7 +1085,7 @@ export default function Dashboard() {
         {/* Key state: is the key usable at all */}
         <div style={{ fontSize: 10, color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' as const, color: 'var(--text-dim)' }}>{t('legend.keyState')}</span>
-          {[[t('user.active'),'var(--green)'],[t('user.keyDisabled'),'var(--text-faint)'],[t('user.keyExpiredShort'),'var(--red)']].map(([l,c]) => (
+          {[[t('user.keyDisabled'),'var(--text-faint)'],[t('user.keyExpiredShort'),'var(--red)']].map(([l,c]) => (
             <span key={l} style={{ marginLeft: 8 }}><span style={{ color: c }}>●</span> {l}</span>
           ))}
           <span style={{ marginLeft: 8, fontStyle: 'italic', opacity: 0.8 }}>— {t('legend.activeMeans')}</span>

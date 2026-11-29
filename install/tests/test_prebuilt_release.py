@@ -72,6 +72,21 @@ def test_prebuilt_applier_reads_state_dir_not_source(mode_fixture, tmp_path, req
 
 
 @pytest.mark.parametrize("mode_fixture", ["params_a", "params_b", "params_c"])
+def test_prebuilt_host_helpers_use_state_dir(mode_fixture, tmp_path, request):
+    p = _prebuilt(request.getfixturevalue(mode_fixture), tmp_path)
+    staging = assemble(p)
+    poller = (staging / "scripts" / "traffic_poller.py").read_text()
+    geo = (staging / "ssh-geo-allow.py").read_text()
+    # Pre-built images share ./state with the host, so both helpers must write
+    # there — there is no vpn-api-v3/ source dir on such an install.
+    assert '"/opt/archie/state/traffic_daily.json"' in poller
+    assert '"/opt/archie/state"' in geo
+    for text in (poller, geo):
+        assert "__ARCHIE_DATA__" not in text
+        assert "vpn-api-v3" not in text
+
+
+@pytest.mark.parametrize("mode_fixture", ["params_a", "params_b", "params_c"])
 def test_prebuilt_manifest_points_at_release_compose(mode_fixture, tmp_path, request):
     p = _prebuilt(request.getfixturevalue(mode_fixture), tmp_path)
     staging = assemble(p)

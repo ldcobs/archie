@@ -3,6 +3,7 @@ import { requireApiRole } from '@/lib/auth';
 import { listAllClients as listClients, protocolUri } from '@/lib/xray-config';
 import { serverConfig } from '@/lib/server-config';
 import { loadMeta } from '@/lib/user-meta';
+import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,10 +22,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ uuid
 
   const { uuid } = await params;
   const clients = listClients();
-  const client = clients.find(c => c.id === uuid);
-  if (!client) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
   const metaStore = loadMeta();
+  const access = resolveKeyAccess(uuid, clients, metaStore);
+  if (!access.ok) {
+    return NextResponse.json(
+      goneKeyResponse(access.message, { reason: access.reason }),
+      { status: 410 },
+    );
+  }
+
+  const client = access.client;
   const meta = metaStore[uuid];
   const label = meta?.displayName ? `${meta.displayName} - ${serverConfig.brandName}` : `${client.email} - ${serverConfig.brandName}`;
   const protocols: string[] = meta?.protocols?.length ? meta.protocols : ['vless-reality'];

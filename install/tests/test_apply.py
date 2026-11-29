@@ -202,10 +202,24 @@ def test_apply_changes_service_is_enabled(params_a):
     assert "archie-apply-changes" in by["host-services"].sh
 
 
+def test_helper_dependencies_never_fail_the_install(params_a):
+    # python3-grpcio (traffic poller) and nftables (SSH country filter) are
+    # optional at install time: the step must exist, run before the timer is
+    # enabled, and never return an error.
+    plan = _plan(params_a)
+    names = [s.name for s in plan]
+    assert names.index("helper-deps") < names.index("poller-timer")
+    step = _by_name(plan)["helper-deps"]
+    assert "python3-grpcio" in step.sh and "nftables" in step.sh
+    assert "|| echo" in step.sh
+
+
 def test_traffic_poller_timer_is_conditional_when_script_missing(params_a):
     by = _by_name(_plan(params_a))
     step = by["poller-timer"]
-    assert "test -f /opt/archie/vpn-api-v3/traffic_poller.py" in step.sh
+    assert "test -f /opt/archie/scripts/traffic_poller.py" in step.sh
+    # the poller needs the gRPC module; without it the timer must stay off
+    assert "import grpc" in step.sh
     assert "systemctl enable --now archie-traffic-poller.timer" in step.sh
     assert "systemctl disable --now archie-traffic-poller.timer" in step.sh
     # absent script must also clear any failed state so the install ends clean
