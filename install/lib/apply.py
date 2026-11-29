@@ -171,7 +171,7 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
     steps.append(Step(
         "sync-stack", "copy compose stack into place",
         f"rsync -a --delete-after --exclude host/ --exclude manifest.json "
-        f"--exclude .install --exclude install/ {s}/ {inst}/",
+        f"--exclude .install --exclude install/ --exclude geo/ {s}/ {inst}/",
     ))
 
     # ── 4. mode-specific cert work ────────────────────────────────────────
@@ -318,6 +318,19 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
         f"{install_prefix} python3-grpcio nftables >/dev/null 2>&1 || "
         "echo 'note: python3-grpcio/nftables not installed — traffic totals "
         "or the SSH country filter may be unavailable'",
+    ))
+    # The Xray geodata a fresh install gets lists only a handful of countries,
+    # so the SSH country filter needs a full country database of its own. Kept
+    # in geo/ (excluded from the stack sync above). Best effort: without it the
+    # filter refuses to load and reports why; SSH stays open.
+    steps.append(Step(
+        "ssh-geo-data", "fetch the country database for the SSH country filter (best effort)",
+        f"mkdir -p {inst}/geo && "
+        f"curl -fsSL --max-time 180 -o {inst}/geo/geoip.dat.tmp "
+        "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat && "
+        f"mv {inst}/geo/geoip.dat.tmp {inst}/geo/geoip.dat || "
+        f"{{ rm -f {inst}/geo/geoip.dat.tmp; echo 'note: country database not "
+        "downloaded — the SSH country filter will be unavailable'; }",
     ))
     # Never leave a failing timer behind when the script is absent.
     steps.append(Step(

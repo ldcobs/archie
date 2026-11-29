@@ -214,6 +214,17 @@ def test_helper_dependencies_never_fail_the_install(params_a):
     assert "|| echo" in step.sh
 
 
+def test_ssh_country_database_is_fetched_and_survives_reinstall(params_a):
+    # A fresh install's Xray geodata lacks most countries, so the SSH country
+    # filter gets its own database. The download must never fail the install,
+    # and the stack sync must not delete it on a re-run.
+    by = _by_name(_plan(params_a))
+    step = by["ssh-geo-data"]
+    assert "/opt/archie/geo/geoip.dat" in step.sh
+    assert "|| {" in step.sh and "echo" in step.sh
+    assert "--exclude geo/" in by["sync-stack"].sh
+
+
 def test_traffic_poller_timer_is_conditional_when_script_missing(params_a):
     by = _by_name(_plan(params_a))
     step = by["poller-timer"]

@@ -152,7 +152,7 @@ not configured, operators can still share invites by copying the link or QR code
 
 | Environment | Status |
 |-------------|--------|
-| Debian / Ubuntu families | Primary. Last validated end to end on a fresh server at v0.1.5 |
+| Debian / Ubuntu families | Primary. v0.1.7 was validated end to end on a fresh Ubuntu 24.04 server in Direct mode |
 | Enterprise RPM families | Best-effort |
 | Local virtual machine | Supported (use Direct mode) |
 | Local / bare-metal host | Supported (use Direct mode) |

@@ -35,7 +35,12 @@ import sys
 import tempfile
 
 CONF = os.environ.get("SSH_GEO_CONF", "__ARCHIE_DATA__/ssh-geo-allow.json")
-GEOIP = os.environ.get("SSH_GEO_DAT", "/usr/local/share/xray/geoip.dat")
+# Country ranges. A fresh install's Xray geodata lists only a handful of
+# countries, so the installer fetches a full country database into geo/; when
+# that file exists it is used, otherwise the Xray one.
+_OWN_GEOIP = "__ARCHIE_DATA__/geo/geoip.dat"
+GEOIP = os.environ.get("SSH_GEO_DAT") or (
+    _OWN_GEOIP if os.path.exists(_OWN_GEOIP) else "/usr/local/share/xray/geoip.dat")
 STATE_DIR = os.environ.get("SSH_GEO_STATE_DIR", "__ARCHIE_DATA__/vpn-api-v3")
 STATE = os.path.join(STATE_DIR, "ssh_geo.json")
 STATUS = os.path.join(STATE_DIR, "ssh_geo_status.json")
@@ -235,12 +240,19 @@ def main():
     conf = load_conf()
     if cmd == "sync":
         # Cheap no-op unless the dashboard's choice changed since the last apply.
-        wanted = json.dumps([conf.get("enabled"), sorted(conf.get("countries") or [])])
+        # The geodata file's age is part of the key, so a refreshed (or newly
+        # installed) country database is picked up without a new choice.
+        geo_stamp = int(os.path.getmtime(GEOIP)) if os.path.exists(GEOIP) else 0
+        wanted = json.dumps([conf.get("enabled"), sorted(conf.get("countries") or []), geo_stamp])
         marker = "/run/archie-sshgeo.applied"
         if os.path.exists(marker) and open(marker).read() == wanted and os.path.exists(STATUS):
             return
-        enforce(conf)
-        open(marker, "w").write(wanted)
+        try:
+            enforce(conf)
+        finally:
+            # Also on failure: the reason is in the status file for the dashboard;
+            # do not retry (and log) the same failing choice on every run.
+            open(marker, "w").write(wanted)
         return
     if cmd == "check":
         v4, v6, _ = build_sets(conf)

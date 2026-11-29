@@ -3,12 +3,16 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
-## Unreleased — on `main`, not yet packaged
+## v0.1.7 — 2026-11-29
 
-These changes are in the source on `main`. They are **not** in a release
-package yet: the installer still installs v0.1.6. They are covered by the
-automated tests and a preview run of the installer; they have **not** been
-installed on a fresh server.
+**How this release was checked.** Installed from the release package on a
+fresh Ubuntu 24.04 server in Direct mode: the installer's own checks passed, a
+user was created, real traffic went through the VPN, and the features below
+were exercised on that server. The CDN-fronted and Direct-TLS modes, RPM-family
+hosts and the pre-built image option were **not** re-validated for this release.
+
+**Updating an existing install** in place was not tested for this release.
+Back up your install directory and `/usr/local/etc/xray/config.json` first.
 
 - **Dashboard — online status.** A user is shown as *Online · protocol* or
   *Offline*, nothing in between. Online means data moved in the last minute on
@@ -29,7 +33,9 @@ installed on a fresh server.
   keys that are disabled, expired or unknown to the server.
 - **Installer.** Ships the host traffic reporter (runs every minute) and the
   SSH country filter, with paths set for the install directory; installs their
-  dependencies without failing the install if a package is unavailable.
+  dependencies without failing the install if a package is unavailable. The
+  filter gets its own full country database, because the one a new server
+  starts with lists only a few countries.
 
 ## v0.1.6 — 2026-11-28
 
