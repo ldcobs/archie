@@ -209,3 +209,36 @@ def test_web_server_refresh_recreates_the_container_and_checks_it():
     step = next(s for s in _plan("B", upgrade=False) if s.name == "nginx-refresh")
     assert "--force-recreate --no-deps nginx" in step.sh
     assert step.sh.rstrip().endswith("docker exec nginx nginx -t")
+
+
+def _installer_banner(tmp_path, existing_mode: str, args: list[str]) -> str:
+    """Run install.sh far enough to print its pre-confirmation warnings."""
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    (inst / ".env").write_text(f"# Archie\n# Mode: {existing_mode}   Generated for server x\n")
+    script = Path(__file__).resolve().parents[1] / "install.sh"
+    done = subprocess.run(
+        ["bash", str(script), f"--install-dir={inst}", "--apply", *args],
+        input="n\n", capture_output=True, text=True, timeout=60)
+    return done.stdout + done.stderr
+
+
+def test_installer_warns_before_confirmation_that_a_mode_change_removes_users(tmp_path):
+    out = _installer_banner(tmp_path, "C", ["--mode=A", "--server-ip=203.0.113.9", "--insecure-ip"])
+    assert "CHANGE OF MODE" in out and "mode C" in out and "mode A" in out
+    assert "NEW INSTALL, not an upgrade" in out
+    assert "Every existing user is removed" in out
+    assert out.index("Every existing user is removed") < out.index("aborted")
+
+
+def test_installer_warns_before_confirmation_on_a_same_mode_reinstall(tmp_path):
+    out = _installer_banner(tmp_path, "A", ["--mode=A", "--server-ip=203.0.113.9", "--insecure-ip"])
+    assert "NEW INSTALL over an existing one" in out and "CHANGE OF MODE" not in out
+    assert "Every existing user is removed" in out
+
+
+def test_installer_upgrade_banner_promises_nothing_is_removed(tmp_path):
+    out = _installer_banner(tmp_path, "A", ["--mode=A", "--server-ip=203.0.113.9",
+                                            "--insecure-ip", "--upgrade"])
+    assert "keys, users and settings are backed up and kept" in out
+    assert "removed" not in out

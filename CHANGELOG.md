@@ -3,6 +3,32 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.9 — 2026-11-29
+
+v0.1.9 is a documentation and installer-messaging release. Runtime behavior is
+unchanged from v0.1.8. It clarifies the distinction between an in-place
+upgrade, which preserves users and keys, and changing deployment mode, which
+creates new credentials. Archie continues to refuse destructive installation
+over a populated server.
+
+- **Installer.** Before asking for confirmation, the installer now says which
+  of three things the run is: an upgrade (keys, users and settings kept), a new
+  install over an existing one, or a change of mode. For the last two it states
+  that every existing user is removed and that links already handed out stop
+  working. The refusal on a server that has users names a change of mode when
+  that is the cause, and shows how to keep the users instead.
+- **Install guide.** "Changing mode is not an upgrade" is stated on its own.
+  The mode changes tested for v0.1.8 were run on servers without users: they
+  show that the new mode comes up correctly, not that users survive.
+- **Validation gap, stated.** In CDN-fronted mode a CDN-issued origin
+  certificate and the "Full (strict)" SSL setting have not been validated; the
+  test runs used a self-signed certificate with the setting "Full".
+
+**How this release was checked.** Automated tests run the real installer
+script for the three cases. The new messages were not run on a server; the
+install, upgrade and mode-change paths themselves are those validated for
+v0.1.8.
+
 ## v0.1.8 — 2026-11-29
 
 **Important if you already run Archie.** Installers up to v0.1.7 **erase the

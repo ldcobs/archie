@@ -251,11 +251,29 @@ else
 fi
 dbg "staging_dir=$STAGING_DIR install_dir=$INSTALL_DIR"
 
+# ── what this run does to an install that is already here ──
+# Shown before the confirmation, and also with --yes so it is in the log.
+EXISTING_MODE=""
+if [[ -r "$INSTALL_DIR/.env" ]]; then
+    EXISTING_MODE="$(sed -n 's/^#[[:space:]]*Mode:[[:space:]]*\([ABC]\).*/\1/p' "$INSTALL_DIR/.env" | head -1)"
+fi
+if (( APPLY )) && (( ! DRY_RUN )) && [[ -n "$EXISTING_MODE" ]]; then
+    if (( UPGRADE )); then
+        warn "upgrade: keys, users and settings are backed up and kept; the program is replaced"
+    else
+        if [[ "$EXISTING_MODE" != "$MODE" ]]; then
+            warn "CHANGE OF MODE: this server is installed in mode $EXISTING_MODE; you asked for mode $MODE."
+            warn "Changing mode is a NEW INSTALL, not an upgrade. It creates new server keys."
+        else
+            warn "NEW INSTALL over an existing one (mode $EXISTING_MODE). It creates new server keys."
+        fi
+        warn "Every existing user is removed and every link or QR code already handed out stops working."
+        warn "To keep users and keys, stay in mode $EXISTING_MODE and use --upgrade instead."
+    fi
+fi
+
 # ── confirm before apply ──
 if (( APPLY )) && (( ! ASSUME_YES )); then
-    if (( UPGRADE )); then
-        warn "upgrade mode: keys, users and settings are backed up and kept; the program is replaced"
-    fi
     read -r -p "Proceed with apply? [y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "aborted"
 fi

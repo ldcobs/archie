@@ -158,10 +158,17 @@ not configured, operators can still share invites by copying the link or QR code
   and your web server configuration as they are. In Cloudflare mode you do not
   need to pass the certificate again. Validated: v0.1.6 to v0.1.8 in all three
   modes, and a restore from the backup archive in Direct-TLS mode.
-- **Changing mode** (for example Direct-TLS to Cloudflare) is a new install in
-  the new mode, not an upgrade: it issues new keys, so existing users and links
-  do not carry over. Validated on servers without users: Direct to Cloudflare
-  and Direct-TLS to Cloudflare.
+- **Changing mode is not an upgrade.** Moving a server to another mode (for
+  example Direct-TLS to Cloudflare) is a **new install**: it creates new server
+  keys, **removes every existing user**, and every link or QR code already
+  handed out stops working. Users have to be created again and given new
+  links. The installer says so before it asks for confirmation, and refuses
+  unless `--reinstall` is given. The mode changes that were tested (Direct to
+  Cloudflare, Direct-TLS to Cloudflare) were run on servers without users; they
+  show that the new mode comes up correctly, not that users survive.
+- **Not validated in Cloudflare mode:** a Cloudflare Origin CA certificate and
+  the "Full (strict)" SSL setting. The test runs used a self-signed certificate
+  with the SSL setting "Full".
 - **Backups** of operator state can be exported and restored from the dashboard.
 
 ---

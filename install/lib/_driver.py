@@ -113,11 +113,20 @@ def main() -> int:
                     f"not {p.mode}. Re-run with --mode={found['mode']}.")
                 return 2
         elif found["users"] and env("ARCHIE_REINSTALL") != "1":
-            err(f"This host already runs Archie with {found['users']} user entr"
-                f"{'y' if found['users'] == 1 else 'ies'}. A new install would replace the "
-                "server keys and remove every user.")
-            err("To update and keep everything, re-run with --upgrade. "
-                "To wipe and start over, re-run with --reinstall.")
+            entries = f"{found['users']} user entr{'y' if found['users'] == 1 else 'ies'}"
+            if found["mode"] and found["mode"] != p.mode:
+                err(f"This host already runs Archie in mode {found['mode']} with {entries}. "
+                    f"Changing to mode {p.mode} is a new install, not an upgrade: it creates "
+                    "new server keys, removes every user, and every link already handed out "
+                    "stops working.")
+                err(f"To keep users and keys, stay in mode {found['mode']}: re-run with "
+                    f"--mode={found['mode']} --upgrade. To change mode anyway and start "
+                    "over, re-run with --reinstall.")
+            else:
+                err(f"This host already runs Archie with {entries}. A new install would "
+                    "replace the server keys and remove every user.")
+                err("To update and keep everything, re-run with --upgrade. "
+                    "To wipe and start over, re-run with --reinstall.")
             return 2
 
     if not apply:
