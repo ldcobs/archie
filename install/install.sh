@@ -52,6 +52,7 @@ NO_FIREWALL=0
 INSTALL_DIR="$INSTALL_DIR_DEFAULT"
 STAGING_DIR=""
 UPGRADE=0
+REINSTALL=0
 ASSUME_YES=0
 DRY_RUN=1          # ON by default; --apply turns mutation on (still stubbed here)
 APPLY=0
@@ -126,7 +127,10 @@ Behavior:
   --dashboard-basic-auth   Enable nginx auth_basic on the dashboard
   --no-firewall            Skip UFW rule planning
   --no-fail2ban            Skip fail2ban planning
-  --upgrade                Upgrade an existing install (backup + in-place)
+  --upgrade                Update an existing install in place: backs up, then
+                           replaces the program and keeps keys, users, settings
+  --reinstall              Install over an existing one, replacing its keys and
+                           removing its users (refused without this flag)
 
 Output:
   --staging=DIR       Where generators write (default .staging/archie-<mode>)
@@ -176,6 +180,7 @@ while (($#)); do
         --no-firewall)       NO_FIREWALL=1;;
         --no-fail2ban)       NO_FAIL2BAN=1;;
         --upgrade)           UPGRADE=1;;
+        --reinstall)         REINSTALL=1;;
         --staging=*)         STAGING_DIR="${1#*=}";;
         --install-dir=*)     INSTALL_DIR="${1#*=}";;
         --apply)             APPLY=1; DRY_RUN=0;;
@@ -197,6 +202,12 @@ case "$MODE" in
     *) die "invalid --mode='$MODE' (expected A, B, or C)";;
 esac
 [[ "$MODE" == "A" || -n "$DOMAIN" ]] || die "mode $MODE requires --domain="
+# An upgrade keeps the certificate the server already has; no need to pass it.
+if [[ "$MODE" == "B" && -z "$CF_ORIGIN_CERT" && "$UPGRADE" == "1" \
+      && -f /etc/ssl/cloudflare-origin.pem && -f /etc/ssl/cloudflare-origin.key ]]; then
+    CF_ORIGIN_CERT=/etc/ssl/cloudflare-origin.pem
+    CF_ORIGIN_KEY=/etc/ssl/cloudflare-origin.key
+fi
 if [[ "$MODE" == "B" && -z "$CF_ORIGIN_CERT" ]]; then
     die "mode B requires --cf-origin-cert= (path to PEM or inline cert)"
 fi
@@ -243,7 +254,7 @@ dbg "staging_dir=$STAGING_DIR install_dir=$INSTALL_DIR"
 # ── confirm before apply ──
 if (( APPLY )) && (( ! ASSUME_YES )); then
     if (( UPGRADE )); then
-        warn "upgrade mode: existing config will be backed up before overwrite"
+        warn "upgrade mode: keys, users and settings are backed up and kept; the program is replaced"
     fi
     read -r -p "Proceed with apply? [y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "aborted"
@@ -290,6 +301,8 @@ export ARCHIE_STAGING="$STAGING_DIR"
 export ARCHIE_INSTALL_DIR="$SCRIPT_DIR"   # so the python driver finds lib/
 export ARCHIE_VERBOSE="$VERBOSE"
 export ARCHIE_APPLY="$APPLY"
+export ARCHIE_UPGRADE="$UPGRADE"
+export ARCHIE_REINSTALL="$REINSTALL"
 export ARCHIE_DRY_RUN="$DRY_RUN"
 
 "$PY" "$LIB_DIR/_driver.py" || exit $?

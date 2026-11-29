@@ -80,11 +80,86 @@ def _base_packages(p: Params) -> list[str]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def build_plan(p: Params, staging: Path) -> list[Step]:
+# Files an upgrade must never replace: the live protocol configuration (it
+# holds the server keys and every user) and the certificates beside it.
+_UPGRADE_SKIP = frozenset({
+    "xray-config", "hysteria-config", "hysteria-cert", "wg-config",
+    "cf-cert-validate", "cf-origin-cert", "le-issue",
+})
+
+# Paths under the install dir that belong to the running system, not to the
+# release. An upgrade keeps them; rsync never deletes what it excludes.
+_UPGRADE_KEEP = (
+    ".env", "ssh-geo-allow.json", "nginx/", "data/", "state/",
+    "vpn-api-v3/*.json", "vpn-dashboard-v3/.env.production",
+    "vpn-dashboard-v3/data/",
+)
+# Of those, the ones the release also generates: copied only where missing, so
+# an install made by an older version still receives files added since.
+_UPGRADE_SEED = (".env", "ssh-geo-allow.json", "nginx/",
+                 "vpn-dashboard-v3/.env.production")
+
+
+def _upgrade_backup_step(p: Params) -> Step:
+    """Archive everything an upgrade could affect, readable by root only."""
+    inst = p.install_dir
+    dest = "/var/backups/archie"
+    paths = (
+        "/usr/local/etc/xray/config.json /etc/hysteria /etc/wireguard "
+        f"{inst}/.env {inst}/ssh-geo-allow.json {inst}/nginx {inst}/state "
+        f"{inst}/data/certbot/conf /etc/ssl/cloudflare-origin.pem /etc/ssl/cloudflare-origin.key "
+        f"{inst}/vpn-dashboard-v3/.env.production {inst}/vpn-dashboard-v3/data"
+    )
+    return Step(
+        "upgrade-backup", f"back up keys, users and settings to {dest}",
+        f"umask 077 && mkdir -p {dest} && "
+        f"B={dest}/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ).tgz && "
+        f"tar -czf \"$B\" --ignore-failed-read {paths} "
+        f"$(ls {inst}/vpn-api-v3/*.json 2>/dev/null) 2>/dev/null; "
+        f"test -s \"$B\" && tar -tzf \"$B\" | grep -q xray/config.json && "
+        f"echo \"backup: $B\"",
+    )
+
+
+def _upgrade_sync_steps(p: Params, staging: str) -> list[Step]:
+    inst = p.install_dir
+    keep = " ".join(f"--exclude '{k}'" for k in _UPGRADE_KEEP)
+    seed = " ".join(f"{staging}/./{k.rstrip('/')}" for k in _UPGRADE_SEED)
+    return [
+        Step(
+            "sync-stack", "replace the program files (keys, users and settings kept)",
+            f"rsync -a --delete-after --exclude host/ --exclude manifest.json "
+            f"--exclude .install --exclude install/ --exclude geo/ {keep} "
+            f"{staging}/ {inst}/",
+        ),
+        Step(
+            "seed-missing", "add settings files this install does not have yet",
+            f"rsync -a --relative --ignore-existing --ignore-missing-args {seed} {inst}/ && "
+            f"python3 {Path(__file__).resolve().parent / 'merge_env.py'} "
+            f"{staging}/.env {inst}/.env",
+        ),
+    ]
+
+
+def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]:
     """Ordered, idempotent steps that install Archie from ``staging``.
 
     Pure: builds command strings only, runs nothing.
+
+    ``upgrade`` replaces the program on a host that already runs Archie and
+    leaves its keys, users, certificates and settings alone.
     """
+    if upgrade:
+        fresh = build_plan(p, staging)
+        out: list[Step] = [_upgrade_backup_step(p)]
+        for step in fresh:
+            if step.name in _UPGRADE_SKIP:
+                continue
+            if step.name == "sync-stack":
+                out.extend(_upgrade_sync_steps(p, str(staging)))
+            else:
+                out.append(step)
+        return out
     s = str(staging)
     host = f"{s}/host"
     inst = p.install_dir
@@ -171,7 +246,10 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
     steps.append(Step(
         "sync-stack", "copy compose stack into place",
         f"rsync -a --delete-after --exclude host/ --exclude manifest.json "
-        f"--exclude .install --exclude install/ --exclude geo/ {s}/ {inst}/",
+        # data/ holds the issued certificates. They belong to the domain, not
+        # to this run: deleting them forces a re-issue, which fails while the
+        # web server from an earlier install still holds port 80.
+        f"--exclude .install --exclude install/ --exclude geo/ --exclude data/ {s}/ {inst}/",
     ))
 
     # ── 4. mode-specific cert work ────────────────────────────────────────
@@ -201,6 +279,11 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
         ))
         steps.append(Step(
             "cf-origin-cert", "install Cloudflare Origin cert",
+            # Docker creates an empty directory at a bind-mount path that does
+            # not exist, so a host that ran another mode first has directories
+            # here; `install` would then drop the files inside them.
+            "for f in /etc/ssl/cloudflare-origin.pem /etc/ssl/cloudflare-origin.key; do "
+            'if [ -d "$f" ]; then rm -rf "$f"; fi; done && '
             f"install -m 644 {host}/cloudflare-origin.pem /etc/ssl/cloudflare-origin.pem && "
             f"install -m 600 {host}/cloudflare-origin.key /etc/ssl/cloudflare-origin.key",
             allow_fail=True,
@@ -236,7 +319,10 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
             # appended command is silently dropped and the container just
             # sits on `certbot renew` (no-op, no cert yet) + `sleep 12h`
             # forever instead of ever issuing anything.
-            f"cd {inst} && docker compose -f {_compose_base(p)} run --rm "
+            # A web server left by an earlier install holds port 80, which
+            # the standalone challenge needs; compose-up starts it again.
+            f"cd {inst} && (docker stop nginx >/dev/null 2>&1 || true) && "
+            f"docker compose -f {_compose_base(p)} run --rm "
             f"--publish 80:80 --entrypoint certbot certbot "
             f"certonly --standalone -d {dom} "
             f"--non-interactive --agree-tos --register-unsafely-without-email",
@@ -301,6 +387,20 @@ def build_plan(p: Params, staging: Path) -> list[Step]:
         steps.append(Step(
             "compose-up", "build + start the dashboard/API containers",
             f"cd {inst} && docker compose {files} up -d --build {services}",
+        ))
+
+    if p.needs_nginx:
+        # `up -d` leaves a running web server alone when only the files it
+        # mounts changed, so after a re-install or a change of mode it would
+        # keep serving the previous configuration and certificate. A reload
+        # is not enough: where a mounted path changed from a directory to a
+        # file, the running container still sees the old directory. Recreate
+        # the container, then check that it accepted its configuration.
+        steps.append(Step(
+            "nginx-refresh", "restart the web server on the current configuration",
+            f"cd {inst} && docker compose {files} up -d --force-recreate --no-deps nginx && "
+            "for _ in $(seq 1 10); do docker exec nginx nginx -t >/dev/null 2>&1 && exit 0; "
+            "sleep 2; done; docker exec nginx nginx -t",
         ))
 
     # ── 8. firewall ───────────────────────────────────────────────────────
@@ -543,6 +643,21 @@ def self_check(p: Params, *, dashboard_url: str) -> list[tuple[str, bool, str]]:
     # a real user staring at a frozen verification screen. Bounded to a few
     # seconds it fails fast instead of hanging, for every mode.
     code = f"curl -ksS --connect-timeout 4 --max-time 8 {resolve}-o /dev/null -w '%{{http_code}}' " + shlex.quote(probe_url)
+    if p.mode == "B":
+        # In Cloudflare mode the web server admits Cloudflare's addresses only,
+        # so a request from this host is refused (403) on a healthy install.
+        # Ask the dashboard container directly, and separately confirm that the
+        # web server is up and refusing.
+        code = ("curl -sS --connect-timeout 4 --max-time 8 -o /dev/null -w '%{http_code}' "
+                "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}"
+                "{{.IPAddress}}{{end}}' vpn-dashboard-v3):3000/v3/login")
+        add("Web server up, open to Cloudflare only",
+            "for _ in $(seq 1 10); do "
+            "c=$(curl -ksS --connect-timeout 4 --max-time 8 -o /dev/null -w '%{http_code}' "
+            "https://127.0.0.1:8443/v3/login); "
+            "echo \"$c\" | grep -qE '^(403|200|30[1278])$' && exit 0; sleep 2; done; exit 1",
+            "https://127.0.0.1:8443")
+        dashboard_url = "dashboard container, direct"
     # 301 is included alongside the other redirect codes: nginx's own
     # trailing-slash normalization (/v3 -> /v3/) returns 301, which is a
     # healthy response, not a failure — verified live (nginx access log

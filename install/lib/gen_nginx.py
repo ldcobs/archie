@@ -133,7 +133,9 @@ def build_archie_conf(p: Params) -> str:
         lines.append("    location /.well-known/acme-challenge/ {")
         lines.append("        root /var/www/certbot;")
         lines.append("    }")
-    lines.append("    location / { return 301 https://$host$request_uri; }")
+    # The dashboard is on 8443: port 443 belongs to the Reality inbound, so a
+    # redirect without the port would send a browser to the wrong service.
+    lines.append("    location / { return 301 https://$host:8443$request_uri; }")
     lines.append("}")
     lines.append("")
 

@@ -6,6 +6,7 @@ mutates state. Missing tools return empty/None, never raise.
 
 from __future__ import annotations
 
+import os
 import re
 import socket
 from typing import Any
@@ -119,6 +120,38 @@ def existing_xray_config() -> str:
         return open("/usr/local/etc/xray/config.json", encoding="utf-8").read()
     except OSError:
         return ""
+
+
+def existing_install(install_dir: str) -> dict[str, object]:
+    """What an earlier install left on this host. Reads no key material.
+
+    ``present`` — an install directory with its settings file and a live Xray
+    config both exist. ``users`` — how many user entries the live Xray config
+    holds. ``mode`` — the mode letter recorded in the settings file, or "".
+    """
+    import json
+
+    env_path = os.path.join(install_dir, ".env")
+    mode = ""
+    try:
+        with open(env_path, encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r"#\s*Mode:\s*([ABC])\b", line)
+                if m:
+                    mode = m.group(1)
+                    break
+        has_env = True
+    except OSError:
+        has_env = False
+    users = 0
+    raw = existing_xray_config()
+    if raw:
+        try:
+            for inbound in json.loads(raw).get("inbounds", []):
+                users += len((inbound.get("settings") or {}).get("clients") or [])
+        except (ValueError, AttributeError):
+            pass
+    return {"present": has_env and bool(raw), "users": users, "mode": mode}
 
 
 def ports_listening() -> set[int]:

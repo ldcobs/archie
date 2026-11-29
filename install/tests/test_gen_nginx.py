@@ -79,7 +79,7 @@ def test_protocol_routing_to_host_xray(params_b):
 
 def test_http_to_https_redirect(params_b):
     conf = gen_nginx.build_archie_conf(params_b)
-    assert "return 301 https://$host$request_uri" in conf
+    assert "return 301 https://$host:8443$request_uri" in conf
 
 
 def test_dashboard_route_present(params_b):

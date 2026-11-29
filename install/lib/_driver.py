@@ -97,6 +97,28 @@ def main() -> int:
 
     apply = env("ARCHIE_APPLY") == "1"
     dry_run = env("ARCHIE_DRY_RUN") == "1"
+    upgrade = env("ARCHIE_UPGRADE") == "1"
+
+    if apply and not dry_run:
+        from lib.common import err  # noqa: E402
+
+        found = detect.existing_install(p.install_dir)
+        if upgrade:
+            if not found["present"]:
+                err(f"--upgrade: no existing install found in {p.install_dir}. "
+                    "Run without --upgrade for a new install.")
+                return 2
+            if found["mode"] and found["mode"] != p.mode:
+                err(f"--upgrade: this host was installed in mode {found['mode']}, "
+                    f"not {p.mode}. Re-run with --mode={found['mode']}.")
+                return 2
+        elif found["users"] and env("ARCHIE_REINSTALL") != "1":
+            err(f"This host already runs Archie with {found['users']} user entr"
+                f"{'y' if found['users'] == 1 else 'ies'}. A new install would replace the "
+                "server keys and remove every user.")
+            err("To update and keep everything, re-run with --upgrade. "
+                "To wipe and start over, re-run with --reinstall.")
+            return 2
 
     if not apply:
         print("", file=sys.stderr)
@@ -106,10 +128,11 @@ def main() -> int:
         print(f"  dashboard url (preview): {p.public_base_url}", file=sys.stderr)
         return 0
 
-    return _run_apply(p, staging, dry_run=dry_run, verbose=env("ARCHIE_VERBOSE") == "1")
+    return _run_apply(p, staging, dry_run=dry_run, verbose=env("ARCHIE_VERBOSE") == "1",
+                      upgrade=upgrade)
 
 
-def _run_apply(p, staging, *, dry_run: bool, verbose: bool) -> int:
+def _run_apply(p, staging, *, dry_run: bool, verbose: bool, upgrade: bool = False) -> int:
     import os as _os
     from pathlib import Path
 
@@ -120,8 +143,8 @@ def _run_apply(p, staging, *, dry_run: bool, verbose: bool) -> int:
         err("--apply must run as root (it installs packages, writes /etc, runs docker/ufw)")
         return 2
 
-    steps = apply_mod.build_plan(p, Path(staging))
-    info(f"apply plan: {len(steps)} steps (mode {p.mode})")
+    steps = apply_mod.build_plan(p, Path(staging), upgrade=upgrade)
+    info(f"{'upgrade' if upgrade else 'apply'} plan: {len(steps)} steps (mode {p.mode})")
     rc = apply_mod.run_plan(steps, dry_run=dry_run, verbose=verbose)
     if rc != 0:
         err(f"apply aborted at a failed step (rc={rc})")
@@ -137,7 +160,10 @@ def _run_apply(p, staging, *, dry_run: bool, verbose: bool) -> int:
     results = apply_mod.self_check(p, dashboard_url=_dashboard_url(staging, p))
     all_ok = apply_mod.print_self_check(results)
     print("", file=sys.stderr)
-    if all_ok:
+    if all_ok and upgrade:
+        ok("Archie was upgraded. Keys, users and settings were kept; "
+           "the backup is in /var/backups/archie.")
+    elif all_ok:
         if p.mode == "A":
             # Mode A has no TLS. It is intentionally published on a non-default
             # HTTP port so a first-time customer can finish setup by IP; the

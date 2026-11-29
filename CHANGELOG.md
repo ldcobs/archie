@@ -3,6 +3,40 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.8 — 2026-11-29
+
+**Important if you already run Archie.** Installers up to v0.1.7 **erase the
+users and replace the server keys** when run over an existing install, even
+with `--upgrade`. Do not re-run a v0.1.7 or older installer on a server that
+has users. Use this release to update: see "Upgrades and backups" in the
+install guide.
+
+**How this release was checked.** On fresh Ubuntu 24.04 servers, with real
+traffic through the VPN after each step: new installs in all three modes;
+upgrades from v0.1.6 in all three modes (users, keys and links issued before
+the upgrade kept working); a restore from the upgrade backup; and a change of
+mode from Direct and from Direct-TLS to CDN-fronted. The CDN-fronted runs used a
+self-signed certificate with the CDN's SSL mode set to "full", not a
+CDN-issued origin certificate. RPM-family hosts and the pre-built image option
+were **not** validated.
+
+- **Real upgrade.** `--upgrade` now backs up to `/var/backups/archie/` and then
+  replaces only the program. Server keys, users, certificates, settings and
+  dashboard data are kept. There is no automatic roll-back.
+- **No accidental wipe.** A plain install over a server that has users is
+  refused. `--reinstall` is the explicit way to wipe and start over. The setup
+  wizard refuses as well.
+- **Changing mode on the same server** now works: certificate files are put in
+  place correctly on a server that ran another mode first, and the web server
+  is restarted on its new configuration and certificate.
+- **CDN-fronted mode:** the installer's final check no longer reports a
+  failure on a healthy install (the web server admits the CDN's addresses only,
+  so a local request is refused by design).
+- **Direct-TLS and CDN-fronted modes:** plain `http://` now redirects to the
+  dashboard on port 8443 instead of port 443.
+- **Direct-TLS mode:** re-installing no longer deletes the issued certificate
+  or fails to obtain one while the previous web server is running.
+
 ## v0.1.7 — 2026-11-29
 
 **How this release was checked.** Installed from the release package on a

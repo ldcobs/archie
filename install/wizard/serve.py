@@ -221,6 +221,17 @@ def _run_job(answers: dict) -> None:
                                "steps": [], "reason": (
                 "Cloudflare mode (B) needs a Cloudflare Origin certificate and "
                 "private key — paste both, then start the install.")})
+        if real:
+            # A new install replaces the server keys and removes every user.
+            # Never do that to a host that already has users.
+            from lib import detect
+            found = detect.existing_install(p.install_dir)
+            if found["users"]:
+                return _write_job({"state": "unsupported", "real": real, "answers": answers,
+                                   "steps": [], "reason": (
+                    "This server already runs Archie with users. A new install would "
+                    "replace its keys and remove them. To update it and keep everything, "
+                    "run the installer from the command line with --upgrade.")})
         staging = assemble(p)                    # build staging tree (no host mutation)
         steps = apply.build_plan(p, Path(str(staging)))
         _write_job({"state": "running", "real": real, "answers": answers,

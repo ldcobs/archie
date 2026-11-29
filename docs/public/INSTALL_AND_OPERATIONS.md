@@ -139,12 +139,30 @@ not configured, operators can still share invites by copying the link or QR code
 
 ## 7. Upgrades and backups
 
-- **Upgrades** re-run the installer in upgrade mode: it backs up your current
-  configuration first, updates the stack, validates the configuration before
-  applying it, and can restore the previous state if anything fails.
+- **Upgrades (v0.1.8 and later).** Download the new release and run its
+  installer with `--upgrade` and the same mode as the original install, for
+  example `sudo bash install/install.sh --mode=A --server-ip=<ip> --insecure-ip
+  --upgrade --apply`. It first writes a backup to `/var/backups/archie/`
+  (readable by root only), then replaces the program. Your server keys, users,
+  certificates, settings and dashboard data are left as they are, so links you
+  have already handed out keep working. Expect a short interruption while the
+  services restart.
+- **There is no automatic roll-back.** If an upgrade goes wrong, restore the
+  files from that backup archive and re-run the previous release's installer
+  with `--upgrade`.
+- **Do not re-run a plain install over a live server.** The installer refuses
+  when it finds existing users. `--reinstall` overrides that and **replaces the
+  keys and removes every user**. Installers before v0.1.8 did this without
+  asking, even with `--upgrade`; do not use them on a server that has users.
+- An upgrade keeps your existing Xray, Hysteria2 and WireGuard configuration
+  and your web server configuration as they are. In Cloudflare mode you do not
+  need to pass the certificate again. Validated: v0.1.6 to v0.1.8 in all three
+  modes, and a restore from the backup archive in Direct-TLS mode.
+- **Changing mode** (for example Direct-TLS to Cloudflare) is a new install in
+  the new mode, not an upgrade: it issues new keys, so existing users and links
+  do not carry over. Validated on servers without users: Direct to Cloudflare
+  and Direct-TLS to Cloudflare.
 - **Backups** of operator state can be exported and restored from the dashboard.
-- Your own configuration and cryptographic keys are never overwritten by an
-  upgrade without an explicit, reviewed change.
 
 ---
 
@@ -152,7 +170,7 @@ not configured, operators can still share invites by copying the link or QR code
 
 | Environment | Status |
 |-------------|--------|
-| Debian / Ubuntu families | Primary. v0.1.7 was validated end to end on a fresh Ubuntu 24.04 server in Direct mode |
+| Debian / Ubuntu families | Primary. v0.1.8 was validated end to end on fresh Ubuntu 24.04 servers in all three modes (Direct, Direct-TLS, Cloudflare) |
 | Enterprise RPM families | Best-effort |
 | Local virtual machine | Supported (use Direct mode) |
 | Local / bare-metal host | Supported (use Direct mode) |

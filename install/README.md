@@ -166,4 +166,6 @@ https://<domain>:8443/v3
 Mode B is now selectable in the wizard and stages the pasted Cloudflare Origin
 cert/key for nginx and Hysteria2, but has not yet had a successful clean-host
 EC2 validation. Treat Mode B as "ready to test", not "proven". `--upgrade`
-backup/restore is still deferred.
+backs up and then replaces only the program (keys, users and settings are
+kept); a plain re-run over an install that has users is refused unless
+`--reinstall` is given. There is no automatic restore.
