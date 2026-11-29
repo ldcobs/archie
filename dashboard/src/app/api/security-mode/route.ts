@@ -8,7 +8,9 @@ function isProtectionMode(value: unknown): value is ProtectionMode {
   return value === 'temp-ban' || value === 'permanent-deny';
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireApiRole(req, 'viewer');
+  if ('response' in auth) return auth.response;
   return NextResponse.json({ mode: getProtectionMode() });
 }
 

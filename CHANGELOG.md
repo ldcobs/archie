@@ -3,6 +3,38 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.10 — 2026-11-29
+
+**Security release. Update as soon as you can.**
+
+- **Web framework updated** from Next.js 16.2.7 to 16.4.6. The older version
+  has published security advisories, some of them critical and reachable
+  without signing in.
+- **Image optimisation service switched off.** The dashboard only shows its
+  own logos, so the service is not needed; it is now disabled and requests to
+  it are refused.
+- **Three read-only API endpoints now check the caller's role**
+  (blocked-device list, protection mode, security thresholds). Before this
+  release they could be read without a valid session.
+- The `X-Powered-By` header is no longer sent.
+- A permanent test now fails the build if any dashboard API handler is added
+  without a role check.
+
+**How to update.** Download this release and run its installer with
+`--upgrade` and the mode your server was installed in. Users, keys and
+settings are kept. See "Upgrades and backups" in the install guide.
+
+**How this release was checked.** A server running v0.1.9 with accounts in
+every role was upgraded to this version. Before the upgrade the three endpoints
+answered a request with an invalid session; after it they refused. All role
+checks behaved as intended, the dashboard pages loaded, users and keys were
+unchanged, and real traffic passed through the VPN. The individual framework
+advisories were not exploit-tested; the fix is the upgrade itself.
+
+**Still open:** the e-mail library used for invitation e-mails has published
+advisories that need a major-version update. It is used only when an
+administrator sends an invitation by e-mail.
+
 ## v0.1.9 — 2026-11-29
 
 v0.1.9 is a documentation and installer-messaging release. Runtime behavior is

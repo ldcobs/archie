@@ -28,7 +28,9 @@ function saveDeviceDb(db: Record<string, unknown>) {
 }
 
 /** GET /api/devices/blocked — list all rejected + pending-blocked devices */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireApiRole(req, 'viewer');
+  if ('response' in auth) return auth.response;
   const db = loadDeviceDb();
   const entries: Record<string, unknown>[] = [];
 

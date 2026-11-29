@@ -32,6 +32,12 @@ function stripBase(pathname: string) {
 export function middleware(req: NextRequest) {
   const path = stripBase(req.nextUrl.pathname);
 
+  // The image optimisation service is not used (see next.config.ts). Refuse it
+  // outright, whatever the configuration says, before the static-asset rule.
+  if (path === '/_next/image' || path.startsWith('/_next/image/')) {
+    return new NextResponse(null, { status: 404 });
+  }
+
   // Static assets — always pass
   if (path.startsWith('/_next') || path === '/favicon.ico') {
     return NextResponse.next();
@@ -65,6 +71,6 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|woff|woff2)$).*)',
+    '/((?!_next/static|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|woff|woff2)$).*)',
   ],
 };

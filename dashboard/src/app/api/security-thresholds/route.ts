@@ -4,7 +4,9 @@ import { requireApiRole } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = requireApiRole(req, 'viewer');
+  if ('response' in auth) return auth.response;
   return NextResponse.json(getSecurityThresholds());
 }
 
