@@ -87,6 +87,18 @@ Step 4 asks you to pick one:
 See [docs/public/INSTALL_AND_OPERATIONS.md](docs/public/INSTALL_AND_OPERATIONS.md)
 for day-to-day operations, email setup, and troubleshooting.
 
+## Security status
+
+Archie is an open-source, self-hosted VPN management platform. It is
+internally security-tested: release packages are checksum-verified,
+dependency-scanned and tested on fresh servers with real VPN traffic. Archie
+has not yet undergone an independent security audit or certification.
+
+The official download is the
+[latest release on GitHub](https://github.com/ldcobs/archie/releases/latest).
+The installer verifies the published SHA-256 checksum automatically; if you
+download the package by hand, verify it before installation.
+
 ## Documentation
 
 | Document | What it covers |
