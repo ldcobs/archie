@@ -1,10 +1,14 @@
 # Archie — developer tasks.
 
-VERSION ?= 0.1.10
+VERSION ?= 0.1.11
 
 .PHONY: package
 package:           ## Build the clean golden-image tarball (dist/archie-<version>.tgz)
 	@bash build/package.sh $(VERSION)
+
+.PHONY: inventory
+inventory:         ## Refresh the dashboard's software inventory (run after a version or dependency change)
+	@python3 build/software_inventory.py
 
 .PHONY: release
 release:           ## Build (PUSH=1 to publish) the pre-built Option B images

@@ -24,6 +24,7 @@ import {
   IconSun,
   IconMoon,
   IconDeviceMobile,
+  IconPackages,
 } from '@tabler/icons-react';
 
 const NAV: { groupKey: string; items: { href: string; Icon: React.ComponentType<{ size?: number; stroke?: number; style?: React.CSSProperties }>; labelKey: string; soon?: boolean; threat?: boolean; pending?: boolean }[] }[] = [
@@ -44,6 +45,7 @@ const NAV: { groupKey: string; items: { href: string; Icon: React.ComponentType<
   { groupKey: 'sidebar.groupConfig', items: [
     { href: '/settings',    Icon: IconSettings,        labelKey: 'sidebar.navSettings' },
     { href: '/clients',     Icon: IconDeviceMobile,    labelKey: 'sidebar.navClients' },
+    { href: '/software',    Icon: IconPackages,        labelKey: 'sidebar.navSoftware' },
   ]},
 ];
 

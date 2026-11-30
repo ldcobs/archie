@@ -1,0 +1,3 @@
+{
+ "_readme": "Advisory id (GHSA-...) -> one or two plain sentences for the operator: can it be reached in Archie, and what is planned. Required for every high or critical advisory that ships unfixed. Run `make inventory` after editing."
+}

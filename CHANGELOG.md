@@ -3,6 +3,44 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.11 — 2026-11-29
+
+**Security and transparency release.**
+
+- **E-mail library updated** (nodemailer 6.10.1 to 10.6.1). This closes the
+  item listed as still open in v0.1.10. The library is used only when an
+  administrator sends an invitation or a test message by e-mail. With this
+  update the dependency check for the dashboard reports no known advisory.
+- **New "Packages" page in the dashboard** (heading "Software inventory").
+  It shows the Archie version on the server, every software package built into
+  the dashboard with its licence, and the security advisories known for each
+  package. Signed-in accounts only.
+  - The advisory list is fixed when a release is built and shows the date of
+    the check. Your server contacts no outside service for it; advisories
+    published later appear after you upgrade.
+  - When an advisory is listed, the page says what to do (upgrade Archie; the
+    packages cannot be updated one by one) and what the advisory means for
+    Archie.
+  - Not covered: Xray, Hysteria2, WireGuard and the operating system, which
+    are installed on the server itself.
+- **Release rule:** a release is not built while a high or critical advisory
+  for a bundled package has neither a fix nor a written assessment.
+
+**How to update.** Download this release and run its installer with
+`--upgrade` and the mode your server was installed in. Users, keys and
+settings are kept.
+
+**How this release was checked.** A server running v0.1.10 with accounts in
+every role and a VPN user was upgraded to this version. Afterwards: role
+checks on 15 requests behaved as intended, the dashboard pages loaded, the
+Packages page reported version 0.1.11 with no known advisory, a test e-mail
+sent from the dashboard arrived at a test mail server on the same host, users
+and keys were unchanged, and real traffic passed through the VPN with a link
+issued before the upgrade.
+
+**Not checked:** sending through a commercial mail provider; the translations
+of the new page have not been reviewed by native speakers.
+
 ## v0.1.10 — 2026-11-29
 
 **Security release. Update as soon as you can.**

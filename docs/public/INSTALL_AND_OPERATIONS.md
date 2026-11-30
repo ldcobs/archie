@@ -114,6 +114,12 @@ Either way, the installer:
   governs automated banning.
 - **Server health.** Monitor engine and service status, traffic, and resource
   use from the dashboard.
+- **Packages.** See which Archie version the server runs, every software
+  package built into the dashboard with its licence, and the security
+  advisories known for those packages when the release was built. The list
+  does not update by itself and the server contacts no outside service for
+  it; advisories published later appear after you upgrade. Xray, Hysteria2,
+  WireGuard and the operating system are not part of this list.
 
 ---
 
