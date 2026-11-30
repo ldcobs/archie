@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { GeoInfo, IpInfo } from './types';
 import { writeJsonFileAtomic } from './state-storage';
+import { geoEndpoints } from './geo-settings';
 
 const STATE_DIR = process.env.STATE_DIR ?? '/app/vpn-api';
 const GEO_CACHE_FILE = path.join(STATE_DIR, 'geo_cache.json');
@@ -77,8 +78,10 @@ function setCache(ip: string, data: GeoInfo) {
 }
 
 async function geolocateOne(ip: string): Promise<GeoInfo | null> {
+  const endpoints = geoEndpoints();
+  if (!endpoints) return null;
   try {
-    const res = await fetch(`http://ip-api.com/json/${ip}?fields=${GEO_FIELDS}`, {
+    const res = await fetch(endpoints.single(ip, GEO_FIELDS), {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;
@@ -106,6 +109,11 @@ export async function geolocateBatch(ips: string[]): Promise<void> {
   });
   if (!need.length) return;
 
+  // Lookups switched off by the operator: nothing leaves the server. Answers
+  // already in the cache keep being shown.
+  const endpoints = geoEndpoints();
+  if (!endpoints) return;
+
   let changed = false;
   for (let i = 0; i < need.length; i += 100) {
     const batch = need.slice(i, i + 100).map(ip => ({
@@ -113,7 +121,7 @@ export async function geolocateBatch(ips: string[]): Promise<void> {
       fields: GEO_FIELDS,
     }));
     try {
-      const res = await fetch('http://ip-api.com/batch', {
+      const res = await fetch(endpoints.batch, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(batch),

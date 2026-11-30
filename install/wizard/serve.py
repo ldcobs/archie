@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -171,7 +172,10 @@ def _params_from_answers(answers: dict) -> Params:
     if answers.get("server_ip"):
         p.server_ip = answers["server_ip"]
     if p.mode in ("B", "C"):
-        p.server_domain = answers.get("domain", "")
+        p.server_domain = str(answers.get("domain", "")).strip()
+        # The name ends up in shell commands and configuration files.
+        if not re.fullmatch(r"([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", p.server_domain):
+            raise ValueError("The domain name is not valid (expected a name like vpn.example.com).")
     if p.mode == "B":
         p.cf_origin_cert = answers.get("cf_origin_cert", "")
         p.cf_origin_key = answers.get("cf_origin_key", "")

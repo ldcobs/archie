@@ -46,6 +46,11 @@ export function verifyPassword(password: string, user: AuthUserRecord): boolean 
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
+/** Do the work of a password check without an account to check against. */
+export function spendPasswordCheckTime(password: string): void {
+  hashPassword(password, 'no-such-account-placeholder-salt');
+}
+
 export function loadAuthUsers(): AuthUserRecord[] {
   return (getDb().prepare('SELECT * FROM auth_users').all() as DbRow[]).map(rowToRecord);
 }

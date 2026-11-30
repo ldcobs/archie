@@ -87,15 +87,41 @@ _geo_lock  = threading.Lock()
 _rdns_cache: dict = {}
 _rdns_lock  = threading.Lock()
 
+def _geo_batch_url():
+    """Lookup address for the operator's settings, or None when lookups are off.
+
+    Settings come from geo_settings.json in the state directory (written by the
+    dashboard), with the GEO_LOOKUPS / GEO_API_KEY environment as fallback.
+    Without a key the service only answers over plain HTTP.
+    """
+    cfg = {}
+    try:
+        with open(os.path.join(STATE_DIR, "geo_settings.json")) as f:
+            cfg = json.load(f) or {}
+    except Exception:
+        cfg = {}
+    enabled = cfg.get("enabled")
+    if not isinstance(enabled, bool):
+        enabled = os.environ.get("GEO_LOOKUPS", "on").strip().lower() not in ("off", "false", "0", "no")
+    if not enabled:
+        return None
+    key = cfg.get("apiKey") or os.environ.get("GEO_API_KEY", "")
+    if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9]{6,64}", key.strip()):
+        return "https://pro.ip-api.com/batch?key=" + key.strip()
+    return "http://ip-api.com/batch"
+
 def geolocate(ips):
     need = [ip for ip in set(ips) if ip not in _geo_cache]
     if not need:
+        return
+    url = _geo_batch_url()
+    if url is None:
         return
     try:
         for i in range(0, len(need), 100):
             batch = [{"query": ip, "fields": "query,country,countryCode,city,isp"} for ip in need[i:i+100]]
             req = urllib.request.Request(
-                "http://ip-api.com/batch",
+                url,
                 data=json.dumps(batch).encode(),
                 headers={"Content-Type": "application/json"},
             )
@@ -1258,12 +1284,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, xray_user_enable(email))
 
         elif path == "/vpn-api/telegram-webhook":
-            # Telegram Bot webhook — no API auth, verified by chat_id inside handler.
+            # Telegram Bot webhook. It does not use the API token (Telegram cannot
+            # send it); instead every call must carry the secret that was given
+            # to Telegram when the webhook was registered. Without it — or when
+            # the bot is not configured at all — the call is refused.
             from vpn_extensions_v3 import (
                 handle_telegram_callback, tg_fmt_status, tg_fmt_threats,
                 tg_fmt_keys, tg_fmt_restart, telegram_notify, TELEGRAM_CHAT_ID,
                 get_server_health, get_runtime_service_health,
+                telegram_webhook_allowed,
             )
+            if not telegram_webhook_allowed(self.headers.get("X-Telegram-Bot-Api-Secret-Token")):
+                self._json(403, {"error": "Forbidden"})
+                return
 
             sender_id = str(
                 body.get("message", body.get("callback_query", {}).get("message", {}))
@@ -1273,7 +1306,7 @@ class Handler(BaseHTTPRequestHandler):
             if "callback_query" in body:
                 sender_id = str(body["callback_query"].get("from", {}).get("id", ""))
 
-            if sender_id != str(TELEGRAM_CHAT_ID):
+            if not TELEGRAM_CHAT_ID or sender_id != str(TELEGRAM_CHAT_ID):
                 self._json(200, {"ok": True})
                 return
 
@@ -1363,7 +1396,7 @@ class Handler(BaseHTTPRequestHandler):
 def _register_telegram_webhook():
     """Register the Telegram webhook on startup. Silently skips if token not set."""
     try:
-        from vpn_extensions_v3 import TELEGRAM_TOKEN, _tg_post
+        from vpn_extensions_v3 import TELEGRAM_TOKEN, _tg_post, telegram_webhook_secret
         if not TELEGRAM_TOKEN:
             return
         webhook_url = os.environ.get("TELEGRAM_WEBHOOK_URL", "").strip()
@@ -1372,6 +1405,7 @@ def _register_telegram_webhook():
             return
         result = _tg_post("setWebhook", {
             "url": webhook_url,
+            "secret_token": telegram_webhook_secret(),
             "allowed_updates": ["message", "callback_query"],
             "drop_pending_updates": True,
         })

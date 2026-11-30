@@ -211,7 +211,7 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
         # in the staging tree and can be installed alongside the config.
         steps.append(Step(
             "hysteria-config", "install Hysteria config + cert",
-            f"install -m 644 {host}/hysteria/config.yaml /etc/hysteria/config.yaml && "
+            f"install -m 600 {host}/hysteria/config.yaml /etc/hysteria/config.yaml && "
             f"install -m 644 {host}/hysteria/cert.pem /etc/hysteria/cert.pem && "
             f"install -m 600 {host}/hysteria/key.pem /etc/hysteria/key.pem",
         ))
@@ -222,7 +222,7 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
         # below (after the cert exists) copies the real material in.
         steps.append(Step(
             "hysteria-config", "install Hysteria config",
-            f"install -m 644 {host}/hysteria/config.yaml /etc/hysteria/config.yaml",
+            f"install -m 600 {host}/hysteria/config.yaml /etc/hysteria/config.yaml",
         ))
     steps.append(Step(
         "wg-config", "install WireGuard config",
@@ -388,6 +388,17 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
             "compose-up", "build + start the dashboard/API containers",
             f"cd {inst} && docker compose {files} up -d --build {services}",
         ))
+        # The API runs its program files straight from the install folder.
+        # `up -d` leaves a running API alone when only those files changed, so
+        # after an upgrade it would keep running the previous version until
+        # the next restart. Restart it, then check that it came back.
+        steps.append(Step(
+            "api-refresh", "restart the API on the current program files",
+            f"cd {inst} && docker compose {files} restart vpn-api-v3 && "
+            "for _ in $(seq 1 15); do "
+            "[ \"$(docker inspect -f '{{.State.Running}}' vpn-api-v3 2>/dev/null)\" = true ] && exit 0; "
+            "sleep 2; done; echo 'the API container did not come back'; exit 1",
+        ))
 
     if p.needs_nginx:
         # `up -d` leaves a running web server alone when only the files it
@@ -447,6 +458,17 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
         "systemctl disable --now archie-traffic-poller.timer archie-traffic-poller.service >/dev/null 2>&1 || true; "
         "systemctl reset-failed archie-traffic-poller.timer archie-traffic-poller.service >/dev/null 2>&1 || true; "
         "fi",
+    ))
+
+    # Runs on a fresh install and on every upgrade (an upgrade keeps the old
+    # files, so their old permissions have to be corrected here). Everything
+    # that reads these files — the two containers, Hysteria2 and the host jobs —
+    # runs as root, so nobody else on the server needs access.
+    steps.append(Step(
+        "restrict-state", "keep user data, settings and VPN passwords readable by root only",
+        f"chmod 700 {inst}/vpn-api-v3 {inst}/vpn-dashboard-v3/data 2>/dev/null; "
+        f"chmod 600 {inst}/vpn-dashboard-v3/.env.production /etc/hysteria/config.yaml 2>/dev/null; "
+        "true",
     ))
 
     return steps

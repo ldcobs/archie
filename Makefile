@@ -1,6 +1,6 @@
 # Archie — developer tasks.
 
-VERSION ?= 0.1.11
+VERSION ?= 0.1.12
 
 .PHONY: package
 package:           ## Build the clean golden-image tarball (dist/archie-<version>.tgz)

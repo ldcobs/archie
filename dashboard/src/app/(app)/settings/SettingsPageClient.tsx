@@ -524,6 +524,71 @@ function SmtpSettingsCard() {
   );
 }
 
+// ─── Location lookups ─────────────────────────────────────────────────────────
+
+interface GeoSettingsView { enabled: boolean; hasKey: boolean; encrypted: boolean }
+
+function GeoSettingsCard() {
+  const { data, mutate } = useSWR<{ geo: GeoSettingsView }>(apiUrl('/api/settings/lookups'), fetchJson, { dedupingInterval: 5_000 });
+  const geo = data?.geo;
+  const [enabledD, setEnabledD] = useState<boolean>();
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const enabled = enabledD ?? geo?.enabled ?? true;
+
+  async function save(body: { enabled?: boolean; apiKey?: string }, done: string) {
+    setBusy(true); setNote(null);
+    try {
+      await fetchJson(apiUrl('/api/settings/lookups'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setEnabledD(undefined); setKey('');
+      await mutate();
+      setNote({ ok: true, text: done });
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof Error ? e.message : 'Save failed.' });
+    } finally { setBusy(false); }
+  }
+
+  const statusText = !geo ? 'Loading…'
+    : !geo.enabled ? 'Off — no address leaves this server; country, ISP and the attack map stay empty for new addresses.'
+    : geo.encrypted ? 'On — looked-up addresses are sent encrypted (HTTPS, with your key).'
+    : 'On — looked-up addresses are sent unencrypted (HTTP). Add a key to encrypt them, or turn lookups off.';
+
+  return (
+    <SettingsCard title="Location lookups" subtitle={statusText}>
+      <div style={{ fontSize: 12.5, color: 'var(--text-dim)', lineHeight: 1.55, marginBottom: 14, maxWidth: 760 }}>
+        To show a country and provider next to connections, to draw the attack map and to check devices, Archie asks
+        the outside service ip-api.com about IP addresses of your users and of attackers. Without a key that service
+        answers only over plain HTTP. A paid ip-api.com key moves the lookups to HTTPS.
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+        <Field label="Lookups">
+          <Toggle on={enabled} onChange={setEnabledD} onLabel="On" offLabel="Off" />
+        </Field>
+        <Field label="ip-api.com key (optional)" hint={geo?.hasKey ? 'A key is set — leave blank to keep it' : 'Letters and digits only'}>
+          <TextInput type="password" value={key} onChange={e => setKey(e.target.value)} placeholder={geo?.hasKey ? '••••••••' : ''} autoComplete="new-password" />
+        </Field>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 16 }}>
+        <button onClick={() => save({ enabled, ...(key ? { apiKey: key } : {}) }, 'Location lookup settings saved.')} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', border: 'none', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: '#3361c9', color: '#fff', opacity: busy ? 0.7 : 1 }}>
+          {busy ? 'Saving…' : 'Save lookup settings'}
+        </button>
+        {geo?.hasKey && (
+          <button onClick={() => save({ apiKey: '' }, 'Key removed.')} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
+            Remove key
+          </button>
+        )}
+      </div>
+      {note && (
+        <div style={{ marginTop: 12, fontSize: 12.5, fontWeight: 600, color: note.ok ? 'var(--green)' : 'var(--red)' }}>{note.text}</div>
+      )}
+    </SettingsCard>
+  );
+}
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function SettingsPageClient() {
@@ -885,6 +950,8 @@ export default function SettingsPageClient() {
         <SentInvitesCard invites={invitesData?.invites ?? []} refresh={mutateInvites} />
 
         <SmtpSettingsCard />
+
+        <GeoSettingsCard />
 
         <SettingsCard title="Onboarding experience" subtitle="Control how invitees experience the onboarding page.">
           <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr 1fr' : 'repeat(2, auto) 1fr 1fr 1fr', gap: 16, alignItems: 'start' }}>

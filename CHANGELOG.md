@@ -3,6 +3,87 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.12 — 2026-11-29
+
+**Security hardening release. Upgrading is recommended for every install.**
+
+Fixed:
+
+- **Password guessing is now limited.** After 10 wrong passwords for one
+  account (or 30 from one address) within 15 minutes, further sign-in attempts
+  are refused for a while. Before, there was no limit. A sign-in with an
+  unknown account name now takes as long as one with a wrong password.
+- **The Telegram bot endpoint accepts calls from Telegram only.** Before, a
+  forged call could trigger the bot's actions — restart the VPN engine or
+  queue a firewall block — on servers where the endpoint is reachable from
+  the internet (installs with a domain). It is now registered with a secret
+  that every call must carry, and it refuses everything when no bot is
+  configured. If you use the bot, keep `TELEGRAM_WEBHOOK_URL` set: the secret
+  is registered with Telegram when the API starts.
+- **Read-only accounts no longer receive keys from the inbound list.** A
+  "viewer" account could read the server's private key and user credentials
+  there. Operators and above are unchanged.
+- **The last owner account cannot be disabled or demoted.** Doing so reopened
+  the first-run set-up page to anyone who could reach the dashboard. Password
+  changes for existing accounts now follow the 10-character rule.
+- **Requests that change something must come from the dashboard itself.**
+  A request sent by another website in your browser is refused.
+- **Browser security headers** on every response (content policy, no
+  sniffing, framing limited to the dashboard, referrer and permissions
+  policy; HSTS when the dashboard is served over HTTPS). API answers are
+  marked not to be cached.
+- **Files with user data, settings and VPN passwords are readable by root
+  only** on the server. Applied on install and on upgrade.
+- **The dashboard image no longer contains a package manager**, which carried
+  advisories unrelated to Archie; the base system is updated when the image
+  is built.
+- **An upgrade now restarts the API.** Before, an upgrade replaced the API's
+  program files but left the old program running until the next restart or
+  reboot, so API fixes did not take effect at once.
+- The installer checks that a domain name is a domain name.
+
+New:
+
+- **Settings → Location lookups.** Archie asks the outside service
+  ip-api.com where IP addresses are (attack map, country and provider next to
+  connections, device checks). Without a key these lookups travel over plain
+  HTTP. You can now turn them off, or enter a paid ip-api.com key to send
+  them over HTTPS. They stay on by default.
+- **Update notice on the Packages page.** The page says when a newer Archie
+  release exists. For this it asks GitHub for the newest release number, at
+  most every 12 hours and only when the page is opened; `UPDATE_CHECK=off`
+  disables it.
+
+Known and not changed in this release:
+
+- **Direct mode still serves the dashboard over plain HTTP on port 8080.**
+  Limit who can reach that port with your firewall, or use a mode with a
+  domain. HTTPS for Direct mode is planned as its own release.
+- Signing out does not end a session on the server; a session ends after 12
+  hours. Multi-factor sign-in and an audit log of administrative actions do
+  not exist yet.
+- An account whose name is being guessed can be kept waiting by the guesser.
+  Restarting the dashboard container clears the counters.
+
+**How to update.** Download this release and run its installer with
+`--upgrade` and the mode your server was installed in. Users, keys and
+settings are kept.
+
+**How this release was checked.** On a throwaway server, with this exact
+package: a fresh install in Direct mode, and an upgrade from v0.1.11. After
+each: the installer's 11 self-checks, the access rules for all four account
+roles, and real traffic through a VPN link (after the upgrade also through a
+link issued before it). Each fix above was exercised directly: the sign-in
+limit, the refusal of cross-site requests, the headers, forged Telegram calls
+(accepted by v0.1.11, refused by this release), keys hidden from a read-only
+account, the last-owner rule, file permissions, and a packet capture showing
+that no lookup leaves the server while lookups are switched off. A passive web
+scan (OWASP ZAP baseline) reported no failures and seven low-level warnings;
+an image scan (Trivy) found no known vulnerabilities in the dashboard image.
+Not checked for this release: the two domain modes on a fresh server, the paid
+lookup key, e-mail delivery. This is internal testing, not an independent
+audit.
+
 ## v0.1.11 — 2026-11-29
 
 **Security and transparency release.**

@@ -242,3 +242,22 @@ def test_installer_upgrade_banner_promises_nothing_is_removed(tmp_path):
                                             "--insecure-ip", "--upgrade"])
     assert "keys, users and settings are backed up and kept" in out
     assert "removed" not in out
+
+
+def test_api_is_restarted_after_its_program_files_are_replaced():
+    for mode in ("A", "B", "C"):
+        for upgrade in (False, True):
+            steps = build_plan(_params(mode), Path("/tmp/staging"), upgrade=upgrade)
+            names = [s.name for s in steps]
+            assert names.index("api-refresh") == names.index("compose-up") + 1, (mode, upgrade)
+            step = steps[names.index("api-refresh")]
+            assert "restart vpn-api-v3" in step.sh
+            assert "{{.State.Running}}" in step.sh
+            assert not step.allow_fail
+
+
+def test_api_restart_is_not_needed_with_prebuilt_images():
+    p = _params("A")
+    p.prebuilt = True
+    names = [s.name for s in build_plan(p, Path("/tmp/staging"), upgrade=True)]
+    assert "api-refresh" not in names

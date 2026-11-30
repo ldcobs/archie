@@ -29,8 +29,40 @@ function stripBase(pathname: string) {
   return pathname;
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function hostName(value: string | null): string {
+  if (!value) return '';
+  try {
+    return new URL(value.includes('://') ? value : `http://${value}`).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+// A request that changes something must come from the dashboard's own pages.
+// Browsers say where a request comes from (Origin, or Sec-Fetch-Site); when
+// that is another site, refuse. Tools that are not browsers send neither
+// header and are not affected — they cannot ride on someone's session anyway.
+// Only the host name is compared: a reverse proxy in front may drop the port.
+function isCrossSiteWrite(req: NextRequest): boolean {
+  if (SAFE_METHODS.has(req.method)) return false;
+  const origin = req.headers.get('origin');
+  if (origin) {
+    const from = hostName(origin);
+    const own = [req.headers.get('host'), req.headers.get('x-forwarded-host')]
+      .map(hostName).filter(Boolean);
+    return !from || !own.includes(from);
+  }
+  return req.headers.get('sec-fetch-site') === 'cross-site';
+}
+
 export function middleware(req: NextRequest) {
   const path = stripBase(req.nextUrl.pathname);
+
+  if (path.startsWith('/api/') && isCrossSiteWrite(req)) {
+    return NextResponse.json({ error: 'Cross-site request refused' }, { status: 403 });
+  }
 
   // The image optimisation service is not used (see next.config.ts). Refuse it
   // outright, whatever the configuration says, before the static-asset rule.

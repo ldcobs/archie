@@ -35,6 +35,10 @@ def main() -> int:
     p = Params()
     p.mode = env("ARCHIE_MODE")
     p.server_domain = env("ARCHIE_DOMAIN")
+    import re as _re
+    if p.server_domain and not _re.fullmatch(
+            r"([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}", p.server_domain):
+        sys.exit("invalid domain name (expected a name like vpn.example.com)")
     p.brand = env("ARCHIE_BRAND", "Archie VPN")
     p.server_ip = env("ARCHIE_SERVER_IP", "")
     p.reality_pbk = env("ARCHIE_REALITY_PBK")

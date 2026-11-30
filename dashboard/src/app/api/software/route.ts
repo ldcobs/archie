@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import inventory from '@/lib/software-inventory.json';
+import { latestRelease } from '@/lib/latest-release';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +14,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ...inventory,
     runtime: { node: process.version },
+    // Whether a newer Archie release has been published (see latest-release.ts).
+    update: await latestRelease(inventory.version),
   });
 }

@@ -635,6 +635,29 @@ TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 _TG_API          = "https://api.telegram.org"
 
+def telegram_webhook_secret() -> str:
+    """Secret that Telegram sends back with every webhook call.
+
+    It is handed to Telegram when the webhook is registered and is derived from
+    the bot token, so nothing new has to be configured or stored.
+    """
+    if not TELEGRAM_TOKEN:
+        return ""
+    import hashlib, hmac
+    return hmac.new(TELEGRAM_TOKEN.encode(), b"archie-telegram-webhook", hashlib.sha256).hexdigest()
+
+
+def telegram_webhook_allowed(header_value) -> bool:
+    """True only for a call that carries the registered secret, on an install
+    where the bot is fully configured. The chat id inside a request body is not
+    a secret and is never enough on its own."""
+    import hmac
+    secret = telegram_webhook_secret()
+    if not secret or not TELEGRAM_CHAT_ID or not header_value:
+        return False
+    return hmac.compare_digest(str(header_value), secret)
+
+
 # Track pending IPs we already notified to avoid repeat alerts
 _tg_notified_pending: set = set()
 _tg_notified_lock = threading.Lock()
@@ -926,8 +949,8 @@ def handle_telegram_callback(cq: dict):
     chat_id = cq.get("message", {}).get("chat", {}).get("id")
     msg_id  = cq.get("message", {}).get("message_id")
 
-    # Security: only accept from owner chat
-    if str(chat_id) != str(TELEGRAM_CHAT_ID):
+    # Security: only accept from owner chat (and never when no chat is configured)
+    if not TELEGRAM_CHAT_ID or str(chat_id) != str(TELEGRAM_CHAT_ID):
         telegram_answer_callback(cq_id, "Unauthorized", show_alert=True)
         return
 

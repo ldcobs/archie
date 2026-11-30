@@ -202,6 +202,11 @@ case "$MODE" in
     *) die "invalid --mode='$MODE' (expected A, B, or C)";;
 esac
 [[ "$MODE" == "A" || -n "$DOMAIN" ]] || die "mode $MODE requires --domain="
+# The name ends up in shell commands and configuration files: letters, digits,
+# dots and hyphens only.
+if [[ -n "$DOMAIN" && ! "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]]; then
+    die "invalid --domain= (expected a name like vpn.example.com)"
+fi
 # An upgrade keeps the certificate the server already has; no need to pass it.
 if [[ "$MODE" == "B" && -z "$CF_ORIGIN_CERT" && "$UPGRADE" == "1" \
       && -f /etc/ssl/cloudflare-origin.pem && -f /etc/ssl/cloudflare-origin.key ]]; then

@@ -34,6 +34,7 @@ interface SoftwareResponse {
   advisoryCounts: Record<Severity, number>;
   components: Component[];
   runtime: { node: string };
+  update?: { status: 'current' | 'behind' | 'unknown' | 'off'; latest: string | null; checkedAt: string | null; url: string };
 }
 
 const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'moderate', 'low', 'info'];
@@ -210,6 +211,24 @@ export default function SoftwarePageClient() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 14 }}>
             <Tile label={t('software.version')}>
               <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-bright)', lineHeight: 1 }}>{data.version}</div>
+              {data.update && data.update.status !== 'off' && (
+                <div style={{ fontSize: 12, marginTop: 8, lineHeight: 1.45 }}>
+                  {data.update.status === 'behind' && (
+                    <span style={{ color: 'var(--amber, #b7791f)', fontWeight: 700 }}>
+                      {t('software.updateBehind').replace('{v}', data.update.latest ?? '')}{' '}
+                    </span>
+                  )}
+                  {data.update.status === 'current' && (
+                    <span style={{ color: 'var(--green)', fontWeight: 600 }}>{t('software.updateCurrent')}{' '}</span>
+                  )}
+                  {data.update.status === 'unknown' && (
+                    <span style={{ color: 'var(--text-dim)' }}>{t('software.updateUnknown')}{' '}</span>
+                  )}
+                  <a href={data.update.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent, #3361c9)' }}>
+                    {t('software.updateLink')}
+                  </a>
+                </div>
+              )}
             </Tile>
             <Tile label={t('software.advisories')}>
               {total === 0 && (

@@ -117,9 +117,25 @@ Either way, the installer:
 - **Packages.** See which Archie version the server runs, every software
   package built into the dashboard with its licence, and the security
   advisories known for those packages when the release was built. The list
-  does not update by itself and the server contacts no outside service for
-  it; advisories published later appear after you upgrade. Xray, Hysteria2,
-  WireGuard and the operating system are not part of this list.
+  does not update by itself; advisories published later appear after you
+  upgrade. Xray, Hysteria2, WireGuard and the operating system are not part
+  of this list. The page also tells you when a newer Archie release exists:
+  for that it asks GitHub for the newest release number (at most every 12
+  hours, only when the page is opened; nothing about your server is sent).
+  Set `UPDATE_CHECK=off` in the dashboard environment to turn this off.
+- **Sign-in protection (v0.1.12 and later).** After 10 wrong passwords for
+  one account within 15 minutes, further attempts for that account are
+  refused until the oldest attempt is 15 minutes old. If you are locked out
+  while someone is guessing at your account, restart the dashboard container
+  (`docker restart vpn-dashboard-v3`) to clear the counters, then sign in.
+- **Location lookups (v0.1.12 and later).** To show a country and provider
+  next to connections, draw the attack map and check devices, Archie asks the
+  outside service ip-api.com about IP addresses of your users and of
+  attackers. Without a key that service answers only over plain HTTP, so
+  these addresses travel unencrypted. Under **Settings → Location lookups**
+  you can turn the lookups off (country, provider and the attack map then
+  stay empty for new addresses) or enter a paid ip-api.com key, which moves
+  them to HTTPS.
 
 ---
 

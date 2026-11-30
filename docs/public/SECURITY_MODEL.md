@@ -68,8 +68,8 @@ links) are intentionally public, because the token itself is the credential.
 - **Protection modes** let an operator choose how aggressively automated banning
   responds, and apply that policy consistently.
 - **Response actions** — temporary ban, permanent deny, device quarantine — are
-  available directly from the security surface, with an audit trail for every
-  action.
+  available directly from the security surface. A tamper-resistant audit log
+  of administrative actions does not exist yet; it is a planned feature.
 
 ---
 

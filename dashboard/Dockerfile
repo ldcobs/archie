@@ -18,6 +18,13 @@ RUN npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
+# The running dashboard needs Node.js only. Take the package manager out of the
+# image (its own bundled libraries are a steady source of advisories that have
+# nothing to do with Archie) and bring the base system up to date.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+    && apk upgrade --no-cache
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000

@@ -53,7 +53,12 @@ export function writeTextFileAtomic(target: string, payload: string) {
     path.dirname(target),
     `.${path.basename(target)}.tmp-${Date.now()}-${Math.random().toString(16).slice(2)}`
   );
-  fs.writeFileSync(tmp, payload);
+  // State files hold account, user and mail settings: owner-only. A file that
+  // already exists keeps its own permissions (the VPN configuration is shared
+  // with services on the host).
+  let mode = 0o600;
+  try { mode = fs.statSync(target).mode & 0o777; } catch { /* new file */ }
+  fs.writeFileSync(tmp, payload, { mode });
   try {
     // Atomic path: rename the tmp over the target. Works for ordinary files.
     fs.renameSync(tmp, target);
