@@ -1832,6 +1832,8 @@ const translations: Record<string, Record<Lang, string>> = {
   'sec.perMinutes': { en: 'per {minutes} minutes', ru: 'за {minutes} мин', es: 'cada {minutes} minutos', pt: 'a cada {minutes} minutos' },
   'sec.immediately': { en: 'Immediately', ru: 'Сразу', es: 'Inmediatamente', pt: 'Imediatamente' },
   'sec.reviewAfter': { en: 'Review after {count}', ru: 'Проверка после {count}', es: 'Revisión tras {count}', pt: 'Revisão após {count}' },
+  // repeat
+  'sec.upTo7d': { en: 'Up to 7 days back', ru: 'Не более 7 дней назад', es: 'Hasta 7 días atrás', pt: 'Até 7 dias atrás' },
 };
 
 interface I18nContextType {

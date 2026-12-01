@@ -922,6 +922,8 @@ function SecurityShell() {
   const sshThreats = useMemo(() => data?.ssh_threats ?? [], [data?.ssh_threats]);
   const permanentDenies = statsData?.perm_blocks?.length ?? 0;
   const activeTempBans = fail2banBans.filter((row) => row.active && !row.perm_blocked).length;
+  // One entry per address; ban_count covers the current ban log only (rotated weekly).
+  const repeatOffenders = fail2banBans.filter((row) => row.ban_count >= 2).length;
   const reviewTempBans = activeTempBans;
   const reviewPermanentDenies = permanentDenies;
   const totalBanned = reviewTempBans + reviewPermanentDenies;
@@ -1062,7 +1064,7 @@ function SecurityShell() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, marginTop: 14 }}>
             <SmallStatCard title={t('security.activeTempBans')} value={String(reviewTempBans)} subtitle={tempBanSubtitle} accent="#ffbb43" border="rgba(255,173,56,0.7)" icon={<StatShieldIcon color="#f19a2f" />} muted={tempBansMuted} />
             <SmallStatCard title={t('security.permanentDenies')} value={String(reviewPermanentDenies)} subtitle={t('security.neverExpires')} accent="#ff625a" border="rgba(255,84,84,0.68)" icon={<StatShieldIcon color="#ff5f59" danger />} />
-            <SmallStatCard title={t('security.repeatOffenders')} value="9" subtitle={t('security.last30d')} accent="#b47dff" border="rgba(145,88,255,0.56)" icon={<UsersIcon color="#9d69ff" />} />
+            <SmallStatCard title={t('security.repeatOffenders')} value={String(repeatOffenders)} subtitle={t('sec.upTo7d')} accent="#b47dff" border="rgba(145,88,255,0.56)" icon={<UsersIcon color="#9d69ff" />} />
             <SmallStatCard title={t('security.thresholdProfile')} value={t('sec.attemptsPerWindow', { attempts: thresholdText.attempts, minutes: thresholdText.minutes })} subtitle={t('sec.repeatWithin', { days: thresholdText.repeatDays })} accent="#22d2ff" border="rgba(27,178,255,0.64)" icon={<SlidersIcon color="#17b9ff" />} />
           </div>
 
