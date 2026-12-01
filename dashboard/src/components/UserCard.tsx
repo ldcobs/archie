@@ -47,7 +47,7 @@ function QrModal({ email, uuid, onClose }: { email: string; uuid: string; onClos
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={apiUrl(`/api/qr/${encodeURIComponent(email)}?sub=1`)}
-              alt={`Subscription QR code for ${email}`}
+              alt={t('dash.qrAlt', { email })}
               style={{ width: 280, height: 280, borderRadius: 8, background: 'var(--bg)' }}
             />
             <div style={{ marginTop: 12, display: 'flex', gap: 8, justifyContent: 'center' }}>
@@ -142,18 +142,19 @@ function fmtDuration(totalMin: number, t: (key: string) => string): string {
 }
 
 // Which generation preset matches this key's protocol set (mirrors NewKeyPanel TIERS).
+// Holds translation keys; the label is looked up at render.
 const PRESETS: [string, string[]][] = [
-  ['Standard',   ['vless-reality']],
-  ['Compatible', ['vless-reality', 'vmess-ws-tls']],
-  ['Universal',  ['vless-reality', 'vmess-ws-tls', 'trojan-tls']],
+  ['ak.presetStandard',   ['vless-reality']],
+  ['ak.presetCompatible', ['vless-reality', 'vmess-ws-tls']],
+  ['ak.presetUniversal',  ['vless-reality', 'vmess-ws-tls', 'trojan-tls']],
 ];
-function presetLabel(protocols: string[] | null | undefined): string {
+function presetLabelKey(protocols: string[] | null | undefined): string {
   const p = protocols ?? [];
   if (!p.length) return '';
-  for (const [name, set] of PRESETS) {
-    if (set.length === p.length && set.every(x => p.includes(x))) return name;
+  for (const [key, set] of PRESETS) {
+    if (set.length === p.length && set.every(x => p.includes(x))) return key;
   }
-  return 'Custom';
+  return 'ak.presetCustom';
 }
 
 function latestSessionStart(u: UserStat): string | null {
@@ -218,6 +219,7 @@ function DeviceListRow({
   actions?: React.ReactNode;
   currentIp: string | null;
 }) {
+  const { t } = useI18n();
   const toneColor =
     tone === 'approved' ? 'var(--green)' :
     tone === 'pending' ? 'var(--amber)' :
@@ -245,11 +247,11 @@ function DeviceListRow({
             fontWeight: 600,
             whiteSpace: 'nowrap',
           }}>
-            {info.mobile ? 'mobile' : 'wifi'}
+            {info.mobile ? t('ak.devMobile') : t('ak.devWifi')}
           </span>
         </div>
         <div style={{ fontSize: 10, color: 'var(--text-dim)', lineHeight: 1.45, minWidth: 0 }}>
-          <span style={{ color: toneColor }}>{info.flag} {[info.city, info.country].filter(Boolean).join(', ') || info.country || 'Unknown'}</span>
+          <span style={{ color: toneColor }}>{info.flag} {[info.city, info.country].filter(Boolean).join(', ') || info.country || t('threat.unknown')}</span>
           {info.isp ? <><br /><span style={{ opacity: 0.72 }}>{info.isp}</span></> : null}
         </div>
       </div>
@@ -421,13 +423,13 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
             <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-bright)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</span>
             {u.meta?.isOwner && <span style={{ fontSize: 9, color: 'var(--amber)', flexShrink: 0 }}>♛</span>}
             {isDisabled && <span style={{ fontSize: 8, fontWeight: 700, color: 'var(--text-faint)', background: 'var(--surface-hover)', border: '1px solid var(--border)', padding: '1px 4px', borderRadius: 3, flexShrink: 0 }}>{t('user.keyDisabled').toUpperCase()}</span>}
-            {!isDisabled && u.expired && <span style={{ fontSize: 8, fontWeight: 700, color: 'var(--red)', background: 'var(--red-dim)', padding: '1px 4px', borderRadius: 3, flexShrink: 0 }}>EXP</span>}
+            {!isDisabled && u.expired && <span style={{ fontSize: 8, fontWeight: 700, color: 'var(--red)', background: 'var(--red-dim)', padding: '1px 4px', borderRadius: 3, flexShrink: 0 }}>{t('dash.expBadge')}</span>}
             {pendingCount > 0 && <span style={{ fontSize: 8, fontWeight: 700, color: 'var(--yellow)', background: 'var(--yellow-dim)', padding: '1px 4px', borderRadius: 3, flexShrink: 0 }}>!{pendingCount}</span>}
           </div>
 
           {/* Status / last seen */}
           <span style={{ fontSize: 10, color: isOnline ? 'var(--green)' : isRecent ? 'var(--amber)' : 'var(--text-faint)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-            {isOnline ? 'online' : isRecent ? formatRelativeTime(u.last_seen, t) : u.last_seen ? formatRelativeTime(u.last_seen, t) : t('user.neverConnected')}
+            {isOnline ? t('devices.online') : isRecent ? formatRelativeTime(u.last_seen, t) : u.last_seen ? formatRelativeTime(u.last_seen, t) : t('user.neverConnected')}
           </span>
 
           {/* Separator */}
@@ -450,7 +452,7 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
 
           {/* Connections 24h */}
           {u.conns_24h > 0 && (
-            <span style={{ fontSize: 10, color: 'var(--text-faint)', whiteSpace: 'nowrap', flexShrink: 0 }}>{u.conns_24h} conn</span>
+            <span style={{ fontSize: 10, color: 'var(--text-faint)', whiteSpace: 'nowrap', flexShrink: 0 }}>{t('dash.connCount', { n: String(u.conns_24h) })}</span>
           )}
 
           {/* Traffic */}
@@ -534,9 +536,9 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
             {u.uuid.slice(0, 8)}…
           </span>
           <ProtoBadges p={u.vpnProtocol} profileKeys={u.meta?.protocols} />
-          {presetLabel(u.meta?.protocols) && (
+          {presetLabelKey(u.meta?.protocols) && (
             <span style={{ fontSize: 9, padding: '2px 7px', borderRadius: 5, background: 'var(--surface-hover)', color: 'var(--text-dim)', border: '1px solid var(--border)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {presetLabel(u.meta?.protocols)}
+              {t(presetLabelKey(u.meta?.protocols))}
             </span>
           )}
           {u.new_ips.length > 0 && (
@@ -633,7 +635,7 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
             </span>
             {lastIp.mobile !== undefined && (
               <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, background: lastIp.mobile ? 'var(--amber-dim)' : 'var(--green-dim)', color: lastIp.mobile ? 'var(--amber)' : 'var(--green)', fontWeight: 600, whiteSpace: 'nowrap', alignSelf: 'center' }}>
-                {lastIp.mobile ? 'mobile' : 'wifi'}
+                {lastIp.mobile ? t('ak.devMobile') : t('ak.devWifi')}
               </span>
             )}
           </div>

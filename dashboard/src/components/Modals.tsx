@@ -4,6 +4,7 @@ import { copyText } from '@/lib/clipboard';
 import type { UserStat } from '@/lib/types';
 import { Btn } from './ui';
 import { apiUrl } from '@/lib/api-path';
+import { useI18n } from '@/lib/i18n';
 
 function ModalWrap({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -86,29 +87,30 @@ export function protocolBadges(keys: string | string[] | null | undefined): stri
   return result;
 }
 
-const TIERS: { id: string; label: string; desc: string; protocols: string[] }[] = [
+// labelKey / descKey are translation keys, resolved at render.
+const TIERS: { id: string; labelKey: string; descKey: string; protocols: string[] }[] = [
   {
     id: 'standard',
-    label: 'Standard',
-    desc: 'Best performance. Works with Amnezia, Hiddify, v2rayNG, Shadowrocket.',
+    labelKey: 'ak.presetStandard',
+    descKey: 'modals.tierStandardDesc',
     protocols: ['vless-reality'],
   },
   {
     id: 'compatible',
-    label: 'Compatible',
-    desc: 'Adds VMess fallback for older clients and restricted networks.',
+    labelKey: 'ak.presetCompatible',
+    descKey: 'modals.tierCompatibleDesc',
     protocols: ['vless-reality', 'vmess-ws-tls'],
   },
   {
     id: 'universal',
-    label: 'Universal',
-    desc: 'Max compatibility — works with any client on any network.',
+    labelKey: 'ak.presetUniversal',
+    descKey: 'modals.tierUniversalDesc',
     protocols: ['vless-reality', 'vmess-ws-tls', 'trojan-tls'],
   },
   {
     id: 'custom',
-    label: 'Custom',
-    desc: 'Manually select protocols.',
+    labelKey: 'ak.presetCustom',
+    descKey: 'modals.tierCustomDesc',
     protocols: [],
   },
 ];
@@ -118,7 +120,8 @@ function arraysEqual(a: string[], b: string[]) {
 }
 
 function ProtocolPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const activeTier = TIERS.find(t => t.id !== 'custom' && arraysEqual(t.protocols, value))?.id ?? 'custom';
+  const { t } = useI18n();
+  const activeTier = TIERS.find(tier => tier.id !== 'custom' && arraysEqual(tier.protocols, value))?.id ?? 'custom';
   const [showCustom, setShowCustom] = useState(activeTier === 'custom');
 
   function selectTier(tier: typeof TIERS[0]) {
@@ -134,7 +137,7 @@ function ProtocolPicker({ value, onChange }: { value: string[]; onChange: (v: st
 
   return (
     <div style={{ marginBottom: 14 }}>
-      <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>Protocol compatibility</div>
+      <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>{t('modals.protocolCompat')}</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 10 }}>
         {TIERS.map(tier => {
           const active = activeTier === tier.id;
@@ -151,9 +154,9 @@ function ProtocolPicker({ value, onChange }: { value: string[]; onChange: (v: st
               }}
             >
               <div style={{ fontSize: 12, fontWeight: 700, color: active ? 'var(--accent)' : 'var(--text)', marginBottom: 3 }}>
-                {tier.label}
+                {t(tier.labelKey)}
               </div>
-              <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.4 }}>{tier.desc}</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.4 }}>{t(tier.descKey)}</div>
             </button>
           );
         })}
@@ -215,6 +218,7 @@ export function NewUserModal({ groups, onClose, onCreated }: {
   const [uuid, setUuid]           = useState('');
   const [loading, setLoading]     = useState(false);
   const [copied, setCopied]       = useState('');
+  const { t } = useI18n();
 
   const chosenGroup = group === '__new__' ? customGroup : group;
 
@@ -234,7 +238,7 @@ export function NewUserModal({ groups, onClose, onCreated }: {
         setUri(d.vless_uri);
         setUuid(d.uuid);
         setCreated(d.email);
-        setMsg({ text: `✓ Key created for ${d.email} — active within 60s`, ok: true });
+        setMsg({ text: t('modals.keyCreatedFor', { email: String(d.email) }), ok: true });
         onCreated();
       }
     } catch (e) {
@@ -247,29 +251,29 @@ export function NewUserModal({ groups, onClose, onCreated }: {
     ? `${window.location.origin}/v2/api/sub/${uuid}` : '';
 
   return (
-    <ModalWrap title={uri ? '✓ KEY CREATED' : '＋ GENERATE VPN KEY'} onClose={onClose}>
+    <ModalWrap title={uri ? t('modal.keyCreated') : t('modal.generateKey')} onClose={onClose}>
       {msg && <Msg text={msg.text} ok={msg.ok} />}
 
       {/* Form — only shown before key is generated */}
       {!uri && (
         <>
-          <Input value={email} onChange={setEmail} placeholder="Key name (e.g. john) — lowercase, no spaces" />
-          <Input value={display} onChange={setDisplay} placeholder="Display name (e.g. John — optional)" />
+          <Input value={email} onChange={setEmail} placeholder={t('modal.keyName')} />
+          <Input value={display} onChange={setDisplay} placeholder={t('modal.displayName')} />
           <select
             value={group}
             onChange={e => setGroup(e.target.value)}
             style={{ width: '100%', background: '#0a0f18', border: '1px solid var(--border)', borderRadius: 6, padding: '9px 12px', color: 'var(--text)', fontFamily: 'inherit', fontSize: 12, marginBottom: 12 }}
           >
             {groups.map(g => <option key={g} value={g}>{g}</option>)}
-            <option value="__new__">+ New group…</option>
+            <option value="__new__">{t('modal.newGroup')}</option>
           </select>
           {group === '__new__' && (
-            <Input value={customGroup} onChange={setCustom} placeholder="New group name" />
+            <Input value={customGroup} onChange={setCustom} placeholder={t('modal.groupName')} />
           )}
           <ProtocolPicker value={protocols} onChange={setProtocols} />
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16 }}>
-            <Btn variant="default" onClick={onClose}>Cancel</Btn>
-            <Btn variant="primary" onClick={create} disabled={loading || !email}>{loading ? '…' : 'Generate Key'}</Btn>
+            <Btn variant="default" onClick={onClose}>{t('modal.cancel')}</Btn>
+            <Btn variant="primary" onClick={create} disabled={loading || !email}>{loading ? '…' : t('modal.generate')}</Btn>
           </div>
         </>
       )}
@@ -279,32 +283,32 @@ export function NewUserModal({ groups, onClose, onCreated }: {
         <>
           {/* QR Code */}
           <div style={{ textAlign: 'center', marginBottom: 16 }}>
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>Scan with VPN app (v2rayNG, Hiddify, Amnezia)</div>
+            <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>{t('modal.scanQr')}</div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={apiUrl(`/api/qr/${encodeURIComponent(createdEmail)}`)}
-              alt="QR code"
+              alt={t('settings.qrCode')}
               style={{ width: 240, height: 240, borderRadius: 8, background: '#0a0a0f' }}
             />
           </div>
 
           {/* Subscription URL */}
-          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Subscription URL (auto-updates every 6h)</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{t('modal.subUrl')}</div>
           <div style={{ background: '#0a0f18', border: '1px solid var(--border)', borderRadius: 6, padding: '10px 12px', fontSize: 11, color: 'var(--accent)', wordBreak: 'break-all', marginBottom: 12, fontFamily: 'monospace' }}>
             {subUrl}
           </div>
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 16 }}>
             <Btn variant="primary" onClick={() => { copyText(subUrl); setCopied('sub'); setTimeout(() => setCopied(''), 2000); }}>
-              {copied === 'sub' ? '✓ Copied!' : '📋 Copy Sub URL'}
+              {copied === 'sub' ? t('modal.copied') : t('modal.copySubUrl')}
             </Btn>
             <Btn variant="default" onClick={() => { copyText(uri); setCopied('uri'); setTimeout(() => setCopied(''), 2000); }}>
-              {copied === 'uri' ? '✓ Copied!' : '📋 Copy VLESS URI'}
+              {copied === 'uri' ? t('modal.copied') : t('modal.copyUri')}
             </Btn>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Btn variant="default" onClick={onClose}>Done</Btn>
+            <Btn variant="default" onClick={onClose}>{t('modal.done')}</Btn>
           </div>
         </>
       )}
@@ -315,18 +319,19 @@ export function NewUserModal({ groups, onClose, onCreated }: {
 // ── Delete user modal ──────────────────────────────────────────────────────────
 
 export function DeleteUserModal({ email, onClose, onDeleted }: { email: string; onClose: () => void; onDeleted: () => void }) {
+  const { t } = useI18n();
   async function confirm_() {
     await fetch(apiUrl(`/api/users/${encodeURIComponent(email)}`), { method: 'DELETE' });
     onDeleted();
     onClose();
   }
   return (
-    <ModalWrap title="🗑 REMOVE USER" onClose={onClose}>
-      <p style={{ fontSize: 12, color: 'var(--text)', marginBottom: 8 }}>Remove user &quot;{email}&quot; and revoke their VPN access?</p>
-      <p style={{ fontSize: 11, color: 'var(--muted)' }}>Their VPN key will stop working within 60 seconds.</p>
+    <ModalWrap title={t('modal.removeUser')} onClose={onClose}>
+      <p style={{ fontSize: 12, color: 'var(--text)', marginBottom: 8 }}>{t('modal.removeConfirm', { email })}</p>
+      <p style={{ fontSize: 11, color: 'var(--muted)' }}>{t('modal.removeNote')}</p>
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16 }}>
-        <Btn variant="default" onClick={onClose}>Cancel</Btn>
-        <Btn variant="danger" onClick={confirm_}>Remove</Btn>
+        <Btn variant="default" onClick={onClose}>{t('modal.cancel')}</Btn>
+        <Btn variant="danger" onClick={confirm_}>{t('modal.remove')}</Btn>
       </div>
     </ModalWrap>
   );
@@ -369,6 +374,7 @@ export function MetaEditModal({ u, groups, onClose, onSaved }: {
   const [overflowAction, setOverflow]     = useState<string>(u.meta?.overflowAction ?? 'auto_reject');
   const [saving, setSaving]        = useState(false);
   const [msg, setMsg]              = useState<{ text: string; ok: boolean } | null>(null);
+  const { t } = useI18n();
 
   const chosenGroup = group === '__new__' ? customGroup : group;
 
@@ -395,12 +401,12 @@ export function MetaEditModal({ u, groups, onClose, onSaved }: {
         }),
       });
       if (r.ok) {
-        setMsg({ text: '✓ Saved', ok: true });
+        setMsg({ text: t('modal.saved'), ok: true });
         onSaved();
         setTimeout(onClose, 800);
       } else {
         const d = await r.json();
-        setMsg({ text: d.error ?? 'Error', ok: false });
+        setMsg({ text: d.error ?? t('settings.error'), ok: false });
       }
     } catch (e) {
       setMsg({ text: String(e), ok: false });
@@ -409,34 +415,34 @@ export function MetaEditModal({ u, groups, onClose, onSaved }: {
   }
 
   return (
-    <ModalWrap title={`✎ EDIT — ${u.email}`} onClose={onClose}>
+    <ModalWrap title={`${t('modal.editTitle')} — ${u.email}`} onClose={onClose}>
       {msg && <Msg text={msg.text} ok={msg.ok} />}
       <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>
         UUID: <span style={{ fontFamily: 'monospace', color: 'var(--border)' }}>{u.uuid}</span>
       </div>
-      <Input value={displayName} onChange={setDisplay} placeholder="Display name" />
+      <Input value={displayName} onChange={setDisplay} placeholder={t('keys.fieldDisplayName')} />
       <select
         value={group}
         onChange={e => setGroup(e.target.value)}
         style={{ width: '100%', background: '#0a0f18', border: '1px solid var(--border)', borderRadius: 6, padding: '9px 12px', color: 'var(--text)', fontFamily: 'inherit', fontSize: 12, marginBottom: 12 }}
       >
         {groups.map(g => <option key={g} value={g}>{g}</option>)}
-        <option value="__new__">+ New group…</option>
+        <option value="__new__">{t('modal.newGroup')}</option>
       </select>
       {group === '__new__' && (
-        <Input value={customGroup} onChange={setCustom} placeholder="New group name" />
+        <Input value={customGroup} onChange={setCustom} placeholder={t('modal.groupName')} />
       )}
-      <Input value={isps} onChange={setIsps} placeholder="Expected ISPs (comma-separated, e.g. Beeline, MTS)" />
+      <Input value={isps} onChange={setIsps} placeholder={t('modals.expectedIsps')} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Expiry date</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{t('modal.expiry')}</div>
           <input
             type="date" value={expiresAt} onChange={e => setExpires(e.target.value)}
             style={{ width: '100%', background: '#0a0f18', border: '1px solid var(--border)', borderRadius: 6, padding: '9px 12px', color: 'var(--text)', fontFamily: 'inherit', fontSize: 12 }}
           />
         </div>
         <div>
-          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Traffic limit GB</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{t('modal.trafficLimit')}</div>
           <input
             type="number" min="0" step="1" value={trafficLimit} onChange={e => setLimit(e.target.value)}
             placeholder="0"
@@ -444,7 +450,7 @@ export function MetaEditModal({ u, groups, onClose, onSaved }: {
           />
         </div>
         <div>
-          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Max devices</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>{t('modal.maxDevices')}</div>
           <input
             type="number" min="0" step="1" value={connLimit} onChange={e => setConnLimit(e.target.value)}
             placeholder="6"
@@ -455,22 +461,22 @@ export function MetaEditModal({ u, groups, onClose, onSaved }: {
       <ProtocolPicker value={protocols} onChange={setProtocols} />
 
       {/* Sharing policy — per-key overrides */}
-      <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, margin: '4px 0 8px' }}>Sharing policy</div>
+      <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1, margin: '4px 0 8px' }}>{t('modals.sharingPolicy')}</div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-        <SelectField label="Unknown device" value={unknownDevice} onChange={setUnknownDevice}
-          opts={[['require_approval', 'Require approval'], ['allow', 'Allow'], ['reject', 'Reject']]} />
-        <SelectField label="New country" value={newCountry} onChange={setNewCountry}
-          opts={[['require_approval', 'Require approval'], ['allow', 'Allow'], ['reject', 'Reject']]} />
-        <SelectField label="New ISP" value={newIsp} onChange={setNewIsp}
-          opts={[['warn', 'Warn'], ['allow', 'Allow'], ['reject', 'Reject']]} />
-        <SelectField label="Device overflow" value={overflowAction} onChange={setOverflow}
-          opts={[['auto_reject', 'Auto-reject'], ['allow', 'Allow']]} />
+        <SelectField label={t('modals.unknownDevice')} value={unknownDevice} onChange={setUnknownDevice}
+          opts={[['require_approval', t('modals.requireApproval')], ['allow', t('modals.allow')], ['reject', t('device.reject')]]} />
+        <SelectField label={t('modals.newCountry')} value={newCountry} onChange={setNewCountry}
+          opts={[['require_approval', t('modals.requireApproval')], ['allow', t('modals.allow')], ['reject', t('device.reject')]]} />
+        <SelectField label={t('ak.limNewIsp')} value={newIsp} onChange={setNewIsp}
+          opts={[['warn', t('ak.polWarn')], ['allow', t('modals.allow')], ['reject', t('device.reject')]]} />
+        <SelectField label={t('modals.deviceOverflow')} value={overflowAction} onChange={setOverflow}
+          opts={[['auto_reject', t('modals.autoReject')], ['allow', t('modals.allow')]]} />
       </div>
 
-      <Input value={notes} onChange={setNotes} placeholder="Notes (optional)" />
+      <Input value={notes} onChange={setNotes} placeholder={t('modal.notes')} />
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16 }}>
-        <Btn variant="default" onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" onClick={save} disabled={saving}>{saving ? '…' : 'Save'}</Btn>
+        <Btn variant="default" onClick={onClose}>{t('modal.cancel')}</Btn>
+        <Btn variant="primary" onClick={save} disabled={saving}>{saving ? '…' : t('modal.save')}</Btn>
       </div>
     </ModalWrap>
   );

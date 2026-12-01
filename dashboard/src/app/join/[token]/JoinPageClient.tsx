@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { copyText } from '@/lib/clipboard';
 import { IconShield, IconCheck, IconAlertCircle, IconLoader2, IconCopy } from '@tabler/icons-react';
 import { apiUrl } from '@/lib/api-path';
+import { useI18n } from '@/lib/i18n';
 
 type Phase = 'form' | 'loading' | 'done' | 'error';
 
@@ -32,6 +33,7 @@ const label: React.CSSProperties = {
 };
 
 export function JoinPageClient({ token }: { token: string }) {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [phase, setPhase] = useState<Phase>('form');
   const [error, setError] = useState('');
@@ -48,11 +50,11 @@ export function JoinPageClient({ token }: { token: string }) {
         body: JSON.stringify({ token, email: name.trim().toLowerCase() }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? 'Something went wrong.'); setPhase('error'); return; }
+      if (!res.ok) { setError(data.error ?? t('invite.fallbackError')); setPhase('error'); return; }
       setSubUrl(data.subUrl);
       setPhase('done');
     } catch {
-      setError('Network error — please try again.');
+      setError(t('invite.networkRetry'));
       setPhase('error');
     }
   }
@@ -70,36 +72,36 @@ export function JoinPageClient({ token }: { token: string }) {
             <IconShield size={22} color="var(--accent)" />
           </div>
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-bright)', lineHeight: 1.2 }}>Your VPN is ready</div>
-            <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 2 }}>Set up your personal access key below</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-bright)', lineHeight: 1.2 }}>{t('join.readyTitle')}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 2 }}>{t('join.readySub')}</div>
           </div>
         </div>
 
         {phase === 'form' && (
           <form onSubmit={handleSubmit}>
-            <label style={label} htmlFor="name">Choose a username</label>
+            <label style={label} htmlFor="name">{t('join.chooseUsername')}</label>
             <input
               id="name"
               style={input}
-              placeholder="e.g. john"
+              placeholder={t('join.usernameExample')}
               value={name}
               onChange={e => setName(e.target.value)}
               autoComplete="off"
               pattern="[a-z0-9_-]+"
-              title="Letters, numbers, hyphens and underscores only"
+              title={t('invite.usernameRule')}
               required
             />
             <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 5 }}>
               Letters, numbers, hyphens and underscores only — no spaces.
             </div>
-            <button style={btn} type="submit">Get my VPN key →</button>
+            <button style={btn} type="submit">{t('invite.getKey')}</button>
           </form>
         )}
 
         {phase === 'loading' && (
           <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-dim)' }}>
             <IconLoader2 size={32} style={{ animation: 'spin 1s linear infinite' }} />
-            <div style={{ marginTop: 12, fontSize: 14 }}>Creating your key…</div>
+            <div style={{ marginTop: 12, fontSize: 14 }}>{t('join.creating')}</div>
             <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
           </div>
         )}
@@ -108,11 +110,11 @@ export function JoinPageClient({ token }: { token: string }) {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, padding: '12px 14px', background: 'var(--green-dim)', borderRadius: 10, border: '1px solid var(--green)' }}>
               <IconCheck size={20} color="var(--green)" />
-              <span style={{ fontSize: 14, color: 'var(--green)', fontWeight: 600 }}>Key created successfully!</span>
+              <span style={{ fontSize: 14, color: 'var(--green)', fontWeight: 600 }}>{t('join.created')}</span>
             </div>
             {/* Universal sub URL */}
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
-              Subscription URL <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>— works with Hiddify, Amnezia, v2rayNG</span>
+              {t('invite.subUrl')} <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>{t('join.worksWith')}</span>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
               <div style={{ flex: 1, padding: '9px 12px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--text-bright)', wordBreak: 'break-all' }}>
@@ -125,7 +127,7 @@ export function JoinPageClient({ token }: { token: string }) {
 
             {/* Format-specific downloads */}
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
-              Or download a config file
+              {t('join.orDownload')}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
               {[
@@ -144,9 +146,9 @@ export function JoinPageClient({ token }: { token: string }) {
             </div>
 
             <div style={{ fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.7 }}>
-              <strong style={{ color: 'var(--text-dim)' }}>Hiddify / Amnezia:</strong> tap + → Import from URL.<br />
-              <strong style={{ color: 'var(--text-dim)' }}>v2rayNG:</strong> tap ☰ → Import → URL.<br />
-              <strong style={{ color: 'var(--text-dim)' }}>SingBox / Clash Verge:</strong> use the config file download above.
+              <strong style={{ color: 'var(--text-dim)' }}>Hiddify / Amnezia:</strong> {t('join.hintHiddify')}<br />
+              <strong style={{ color: 'var(--text-dim)' }}>v2rayNG:</strong> {t('join.hintV2rayng')}<br />
+              <strong style={{ color: 'var(--text-dim)' }}>SingBox / Clash Verge:</strong> {t('join.hintConfig')}
             </div>
           </div>
         )}
@@ -155,11 +157,11 @@ export function JoinPageClient({ token }: { token: string }) {
           <div style={{ padding: '14px 16px', background: 'var(--red-dim)', borderRadius: 10, border: '1px solid var(--red)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <IconAlertCircle size={18} color="var(--red)" />
-              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--red)' }}>Could not activate key</span>
+              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--red)' }}>{t('join.failedTitle')}</span>
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>{error}</div>
             <button style={{ ...btn, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', marginTop: 14 }} onClick={() => { setPhase('form'); setError(''); }}>
-              Try again
+              {t('join.tryAgain')}
             </button>
           </div>
         )}

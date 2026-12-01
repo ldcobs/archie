@@ -231,16 +231,17 @@ const CC: Record<string, [number, number]> = {
   ZA:[-29,25],ZM:[-15,30],ZW:[-20,30],HK:[22,114],TW:[23,121],
 };
 
-function relativeTime(iso: string): string {
+function relativeTime(iso: string, t: (key: string, vars?: Record<string, string>) => string): string {
   const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (diff < 60)  return `${diff}s ago`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
+  if (diff < 60)  return t('keys.nAgo', { n: String(diff), unit: t('time.s') });
+  if (diff < 3600) return t('keys.nAgo', { n: String(Math.floor(diff / 60)), unit: t('time.m') });
+  if (diff < 86400) return t('keys.nAgo', { n: String(Math.floor(diff / 3600)), unit: t('time.h') });
+  return t('keys.nAgo', { n: String(Math.floor(diff / 86400)), unit: t('time.d') });
 }
 
 function AttackMap({ threats }: { threats: { ip: string; count: number; cc?: string; flag?: string; city?: string; country?: string }[] }) {
   const { theme } = useTheme();
+  const { t } = useI18n();
   const mapAsset = `${BASE_PATH}/assets/attack-map-background.png`;
   const projected = threats.map((t) => {
     const co = CC[t.cc ?? ''];
@@ -313,7 +314,7 @@ function AttackMap({ threats }: { threats: { ip: string; count: number; cc?: str
       {markers.map((marker) => (
         <div
           key={marker.ip}
-          title={`${marker.city ?? marker.country ?? marker.cc ?? marker.ip} · ${marker.count} hit${marker.count > 1 ? 's' : ''}`}
+          title={`${marker.city ?? marker.country ?? marker.cc ?? marker.ip} · ${t(marker.count > 1 ? 'dash.hitMany' : 'dash.hitOne', { n: String(marker.count) })}`}
           style={{
             position: 'absolute',
             left: `${marker.x}%`,
@@ -566,7 +567,7 @@ function MiddleSection({
               <span style={{ fontSize: 18, fontWeight: 800, lineHeight: 1 }}>{totalAttempts}</span>
               <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.9, textTransform: 'uppercase' as const }}>{t('analytics.attacks').toUpperCase()}</span>
             </div>
-            <div style={{ marginTop: 4, fontSize: 10, color: 'var(--text-dim)', fontWeight: 600 }}>{threats.length} unique IPs · {threatWindow === '24h' ? t('analytics.period24h') : t('analytics.period7d')}</div>
+            <div style={{ marginTop: 4, fontSize: 10, color: 'var(--text-dim)', fontWeight: 600 }}>{t('dash.uniqueIpsPeriod', { n: String(threats.length), period: threatWindow === '24h' ? t('analytics.period24h') : t('analytics.period7d') })}</div>
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, color: 'var(--text-bright)' }}>
@@ -580,7 +581,7 @@ function MiddleSection({
 
       {/* ── recent attacks ── */}
       {panel(<>
-        {pHead(t('analytics.recentAttacks').toUpperCase(), `${threatWindow === '24h' ? t('analytics.period24h') : t('analytics.period7d')} · most recent first`,
+        {pHead(t('analytics.recentAttacks').toUpperCase(), t('dash.periodRecentFirst', { period: threatWindow === '24h' ? t('analytics.period24h') : t('analytics.period7d') }),
           <a
             href={securityPageUrl()}
             style={{ fontSize: 10, color: 'var(--text-dim)', textDecoration: 'none', padding: '8px 14px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)' }}
@@ -606,10 +607,10 @@ function MiddleSection({
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0, minWidth: 90 }}>
                   <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{threat.count > 1 ? `${threat.count} ${t('analytics.attempts')}` : `1 ${t('analytics.attempt')}`}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 4 }}>{relativeTime(threat.last_seen)}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 4 }}>{relativeTime(threat.last_seen, t)}</div>
                   {(threat.perm_blocked || threat.banned) && (
                     <div style={{ fontSize: 10, color: 'var(--green)', marginTop: 4, fontWeight: 700 }}>
-                      {threat.perm_blocked ? t('analytics.blocked').toUpperCase() : 'BANNED'}
+                      {threat.perm_blocked ? t('analytics.blocked').toUpperCase() : t('threat.banned')}
                     </div>
                   )}
                 </div>
@@ -706,13 +707,13 @@ function HealthOverview({ h, t }: { h: ServerHealth; t: (k: string) => string })
           `${h.disk_used_gb} / ${h.disk_total_gb} GB`,
           pbar(h.disk_pct, diskColor)
         )}
-        {metric('NET ↓ RX',
+        {metric(t('dash.netRx'),
           <span style={{ color: 'var(--accent)' }}>{h.net_rx_gb != null ? `${h.net_rx_gb} GB` : '—'}</span>,
-          'since boot'
+          t('dash.sinceBoot')
         )}
-        {metric('NET ↑ TX',
+        {metric(t('dash.netTx'),
           <span style={{ color: 'var(--purple)' }}>{h.net_tx_gb != null ? `${h.net_tx_gb} GB` : '—'}</span>,
-          'since boot'
+          t('dash.sinceBoot')
         )}
       </div>
     </div>
@@ -721,7 +722,7 @@ function HealthOverview({ h, t }: { h: ServerHealth; t: (k: string) => string })
 
 // ── Main dashboard ────────────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const [threatWindow, setThreatWindow] = useState<ThreatWindow>('7d');
   const statsUrl = apiUrl(`/api/stats?threatWindow=${threatWindow}`);
   const { data, error, mutate, isLoading } = useSWR<StatsResponse>(statsUrl, fetcher, {
@@ -826,23 +827,12 @@ export default function Dashboard() {
       {/* ── Header ── */}
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 26, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, paddingTop: 2 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--accent)' }}>● Dashboard</span>
+          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--accent)' }}>● {t('sidebar.navDashboard')}</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <UtcClock />
 
-          {/* Language toggle */}
-          <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', marginLeft: 4 }}>
-            {(['en', 'ru', 'es', 'pt'] as const).map(l => (
-              <button key={l} onClick={() => setLang(l)} style={{
-                background: lang === l ? 'var(--accent)' : 'transparent',
-                color: lang === l ? 'var(--bg)' : 'var(--text-dim)',
-                border: 'none', padding: '5px 9px', fontFamily: 'inherit',
-                fontSize: 10, fontWeight: 700, cursor: 'pointer', textTransform: 'uppercase' as const,
-              }}>{l.toUpperCase()}</button>
-            ))}
-          </div>
 
           <a href={securityPageUrl()} style={{ border: '1px solid var(--border)', color: 'var(--text)', padding: '6px 12px', borderRadius: 6, fontFamily: 'inherit', fontSize: 11, fontWeight: 600, textDecoration: 'none' }}>
             {t('nav.security')}
@@ -979,27 +969,27 @@ export default function Dashboard() {
             <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               <input
                 value={userSearch} onChange={e => setUserSearch(e.target.value)}
-                placeholder="Search name or email…"
+                placeholder={t('dash.searchPlaceholder')}
                 style={{ flex: 1, minWidth: 140, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 10px', color: 'var(--text-bright)', fontSize: 11, outline: 'none' }}
               />
               {groups.length > 0 && (
                 <select value={userGroupFilter} onChange={e => setUserGroupFilter(e.target.value)}
                   style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 9px', color: userGroupFilter ? 'var(--text-bright)' : 'var(--text-faint)', fontSize: 11, outline: 'none' }}>
-                  <option value="">All groups</option>
-                  {groups.map(g => <option key={g} value={g}>{g}</option>)}
+                  <option value="">{t('keys.allGroups')}</option>
+                  {groups.map(g => <option key={g} value={g}>{g === 'Ungrouped' ? t('devices.ungrouped') : g}</option>)}
                 </select>
               )}
               <select value={userSort} onChange={e => setUserSort(e.target.value as typeof userSort)}
                 style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 9px', color: 'var(--text-bright)', fontSize: 11, outline: 'none' }}>
-                <option value="status">Status</option>
-                <option value="name">Name</option>
-                <option value="traffic">Traffic</option>
-                <option value="last_seen">Last seen</option>
+                <option value="status">{t('common.status')}</option>
+                <option value="name">{t('settings.colName')}</option>
+                <option value="traffic">{t('user.traffic')}</option>
+                <option value="last_seen">{t('user.lastSeenMetric')}</option>
               </select>
               {/* View mode toggle */}
               <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
                 {(['grid', 'compact', 'list'] as const).map(m => (
-                  <button key={m} onClick={() => setViewModeAndSave(m)} title={m === 'grid' ? 'Grid (3 col)' : m === 'compact' ? 'Compact (multi-col)' : 'List (strips)'}
+                  <button key={m} onClick={() => setViewModeAndSave(m)} title={m === 'grid' ? t('dash.viewGrid') : m === 'compact' ? t('dash.viewCompact') : t('dash.viewList')}
                     style={{ background: viewMode === m ? 'var(--accent-dim)' : 'transparent', border: 'none', cursor: 'pointer', padding: '5px 9px', color: viewMode === m ? 'var(--accent)' : 'var(--text-dim)', fontSize: 11, fontFamily: 'inherit', fontWeight: 700 }}>
                     {m === 'grid' ? '▦' : m === 'compact' ? '⊞' : '≡'}
                   </button>
@@ -1010,7 +1000,7 @@ export default function Dashboard() {
               )}
               {viewMode !== autoMode && (
                 <button onClick={() => setViewModeAndSave(autoMode)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 10, color: 'var(--text-faint)', fontFamily: 'inherit', padding: 0 }}>
-                  auto
+                  {t('devices.srcAuto')}
                 </button>
               )}
             </div>
@@ -1032,10 +1022,10 @@ export default function Dashboard() {
                         <div key={grp}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6, paddingBottom: 5, borderBottom: `2px solid ${gc}4d` }}>
                             <span style={{ width: 10, height: 10, borderRadius: 2, background: gc, flexShrink: 0, display: 'inline-block' }} />
-                            <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 2, color: gc, textTransform: 'uppercase' }}>{grp}</span>
-                            <span style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 400, letterSpacing: 0 }}>· {users.length} {users.length === 1 ? 'user' : 'users'}</span>
+                            <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 2, color: gc, textTransform: 'uppercase' }}>{grp === 'Ungrouped' ? t('devices.ungrouped') : grp}</span>
+                            <span style={{ fontSize: 10, color: 'var(--text-faint)', fontWeight: 400, letterSpacing: 0 }}>· {t(users.length === 1 ? 'dash.userCountOne' : 'dash.userCountMany', { n: String(users.length) })}</span>
                             <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
-                              {users.filter(u => u.status === 'online').length > 0 && <span style={{ color: 'var(--green)' }}>● {users.filter(u => u.status === 'online').length} online</span>}
+                              {users.filter(u => u.status === 'online').length > 0 && <span style={{ color: 'var(--green)' }}>● {t('dash.onlineCount', { n: String(users.filter(u => u.status === 'online').length) })}</span>}
                             </span>
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

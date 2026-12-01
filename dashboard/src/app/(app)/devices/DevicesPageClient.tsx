@@ -1,17 +1,31 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { Fragment, useState, useCallback } from 'react';
 import useSWR from 'swr';
 import { apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import type { UserStat, StatsResponse, DeviceIpInfo, ConnFlow } from '@/lib/types';
 import { useI18n } from '@/lib/i18n';
 import {
-  evaluatePosture, resolvePreset, PRESET_META, PRESET_ORDER,
+  evaluatePosture, resolvePreset, PRESET_ORDER,
   type PosturePreset, type PostureState, type ActiveNet, type PostureResult, type PostureStore, type Violation,
 } from '@/lib/posture';
 
 const fetcher = fetchJson;
+
+type T = (key: string, vars?: Record<string, string>) => string;
+
+// Puts styled nodes into a translated text at its {name} placeholders, so each
+// language can order the words around them as it needs.
+function fill(text: string, parts: Record<string, React.ReactNode>): React.ReactNode {
+  return text.split(/\{(\w+)\}/).map((s, i) => (i % 2 ? <Fragment key={i}>{parts[s]}</Fragment> : s));
+}
+
+// 'Ungrouped' is the stored name of the catch-all group; only its display is translated.
+const UNGROUPED = 'Ungrouped';
+function groupLabel(group: string, t: T): string {
+  return group === UNGROUPED ? t('devices.ungrouped') : group;
+}
 
 function fmtBytes(b: number): string {
   if (b >= 1e9) return `${(b / 1e9).toFixed(1)}G`;
@@ -19,36 +33,40 @@ function fmtBytes(b: number): string {
   if (b >= 1e3) return `${(b / 1e3).toFixed(0)}K`;
   return `${b}B`;
 }
-function fmtDur(min: number): string {
-  if (min < 60) return `${min}m`;
+function fmtDur(min: number, t: T): string {
+  if (min < 60) return `${min}${t('time.m')}`;
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m ? `${h}h${m}m` : `${h}h`;
+  return m ? `${h}${t('time.h')}${m}${t('time.m')}` : `${h}${t('time.h')}`;
 }
-function fmtAgo(iso: string | null | undefined): string {
+function fmtAgo(iso: string | null | undefined, t: T): string {
   if (!iso) return '—';
   const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (min < 0) return 'now';
-  if (min < 2) return 'now';
-  if (min < 60) return `${min}m`;
+  if (min < 0) return t('time.now');
+  if (min < 2) return t('time.now');
+  if (min < 60) return `${min}${t('time.m')}`;
   const h = Math.floor(min / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  if (h < 24) return `${h}${t('time.h')}`;
+  return `${Math.floor(h / 24)}${t('time.d')}`;
 }
 
 // ── Provenance ("why is this IP here") ──────────────────────────────────────────
-function sourceTag(source?: string): { label: string; color: string; bg: string; title: string } {
+function sourceTag(source: string | undefined, t: T): { label: string; color: string; bg: string; title: string } {
   switch (source) {
-    case 'manual_approval':  return { label: 'vouched',     color: 'var(--accent)', bg: 'var(--accent-dim)', title: 'You manually approved this IP' };
-    case 'known_ip_seed':    return { label: 'known',       color: 'var(--green)',  bg: 'var(--green-dim)',  title: 'Imported from this key’s known IP history when tracking started' };
-    case 'auto_trusted_isp': return { label: 'trusted ISP', color: 'var(--accent)', bg: 'var(--accent-dim)', title: 'Auto-approved: same ISP as an already-approved IP' };
-    case 'auto_registered':  return { label: 'auto',        color: 'var(--amber)',  bg: 'var(--amber-dim)',  title: 'Auto-registered on first sight, not yet verified' };
+    case 'manual_approval':  return { label: t('devices.srcVouched'),    color: 'var(--accent)', bg: 'var(--accent-dim)', title: t('devices.srcVouchedTitle') };
+    case 'known_ip_seed':    return { label: t('devices.srcKnown'),      color: 'var(--green)',  bg: 'var(--green-dim)',  title: t('devices.srcKnownTitle') };
+    case 'auto_trusted_isp': return { label: t('devices.srcTrustedIsp'), color: 'var(--accent)', bg: 'var(--accent-dim)', title: t('devices.srcTrustedIspTitle') };
+    case 'auto_registered':  return { label: t('devices.srcAuto'),       color: 'var(--amber)',  bg: 'var(--amber-dim)',  title: t('devices.srcAutoTitle') };
     default:                 return { label: source || '—', color: 'var(--text-faint)', bg: 'var(--surface-hover)', title: source || '' };
   }
 }
 
 // ── Network model — IPs grouped by ISP/network, enriched with activity ──────────
 type IpStatus = 'approved' | 'pending' | 'blocked';
+const IP_STATUS_KEY: Record<IpStatus, string> = {
+  approved: 'devices.ipApproved', pending: 'devices.ipPending', blocked: 'devices.ipBlocked',
+};
+const NET_TYPE_KEY = { mobile: 'devices.netMobile', fixed: 'devices.netFixed', mixed: 'devices.netMixed' } as const;
 interface NetIp { ip: DeviceIpInfo; status: IpStatus; activeNow: boolean; }
 interface Network {
   isp: string;
@@ -69,8 +87,11 @@ interface Network {
   datacenter: boolean;
 }
 
+// Networks are grouped and matched by this name, so the fallback stays a fixed
+// value and is translated only where it is shown.
+const UNKNOWN_NETWORK = 'Unknown network';
 function ispLabel(ip: DeviceIpInfo): string {
-  return (ip.isp && ip.isp.trim()) || ip.country || 'Unknown network';
+  return (ip.isp && ip.isp.trim()) || ip.country || UNKNOWN_NETWORK;
 }
 function netHint(ip: string): string {
   const p = ip.split('.');
@@ -154,6 +175,7 @@ function Chip({ text, color, bg, title }: { text: string; color: string; bg: str
   );
 }
 function KB({ email, ips, onRefresh, size = 'sm' }: { email: string; ips: string[]; onRefresh: () => void; size?: 'sm' | 'xs' }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState<'' | 'k' | 'b'>('');
   async function run(action: 'approve' | 'reject', which: 'k' | 'b') {
     setBusy(which);
@@ -170,8 +192,8 @@ function KB({ email, ips, onRefresh, size = 'sm' }: { email: string; ips: string
   );
   return (
     <span style={{ display: 'inline-flex', gap: 5, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-      {mk(busy === 'k' ? '…' : '✓ Keep', 'var(--green)', () => run('approve', 'k'), busy === 'k')}
-      {mk(busy === 'b' ? '…' : '⛔ Block', 'var(--red)', () => run('reject', 'b'), busy === 'b')}
+      {mk(busy === 'k' ? '…' : `✓ ${t('ak.riskKeepIp')}`, 'var(--green)', () => run('approve', 'k'), busy === 'k')}
+      {mk(busy === 'b' ? '…' : `⛔ ${t('ak.riskBlockIp')}`, 'var(--red)', () => run('reject', 'b'), busy === 'b')}
     </span>
   );
 }
@@ -186,11 +208,12 @@ function fmtTs(iso: string): string {
 }
 const FLOW_GRID = '92px minmax(150px,1.1fr) 14px minmax(150px,1.4fr) 116px';
 function FlowTable({ flows, proto, empty }: { flows: ConnFlow[]; proto: string; empty?: string }) {
-  if (!flows.length) return <div style={{ padding: '8px 40px', fontSize: 11, color: 'var(--text-faint)' }}>{empty ?? 'No recent connections logged.'}</div>;
+  const { t } = useI18n();
+  if (!flows.length) return <div style={{ padding: '8px 40px', fontSize: 11, color: 'var(--text-faint)' }}>{empty ?? t('devices.noFlows')}</div>;
   return (
     <div style={{ background: 'var(--bg)', overflowX: 'auto' }}>
       <div style={{ display: 'grid', gridTemplateColumns: FLOW_GRID, gap: 8, padding: '5px 14px 5px 40px', borderTop: '1px solid var(--border-subtle)', minWidth: 540 }}>
-        <IpHeadCell>Time</IpHeadCell><IpHeadCell>Source ip:port</IpHeadCell><IpHeadCell> </IpHeadCell><IpHeadCell>Destination (sni)</IpHeadCell><IpHeadCell>Protocol</IpHeadCell>
+        <IpHeadCell>{t('devices.colTime')}</IpHeadCell><IpHeadCell>{t('devices.colSource')}</IpHeadCell><IpHeadCell> </IpHeadCell><IpHeadCell>{t('devices.colDestination')}</IpHeadCell><IpHeadCell>{t('gateways.protocol')}</IpHeadCell>
       </div>
       {flows.map((f, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: FLOW_GRID, gap: 8, padding: '4px 14px 4px 40px', borderTop: '1px solid var(--border-subtle)', fontFamily: 'monospace', fontSize: 11, minWidth: 540 }}>
@@ -211,47 +234,50 @@ function IpHeadCell({ children, right }: { children: React.ReactNode; right?: bo
   return <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--text-faint)', textAlign: right ? 'right' : 'left' }}>{children}</div>;
 }
 function IpRow({ item, email, flows, proto, onRefresh }: { item: NetIp; email: string; flows: ConnFlow[]; proto: string; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const { ip, status, activeNow } = item;
-  const st = sourceTag(ip.source);
+  const st = sourceTag(ip.source, t);
   const blocked = status === 'blocked';
   const pending = status === 'pending';
   const ipFlows = flows.filter((f) => f.ip === ip.ip);
   return (
     <>
       <div onClick={() => setOpen((o) => !o)} style={{ display: 'grid', gridTemplateColumns: IP_GRID, gap: 8, alignItems: 'center', padding: '6px 14px 6px 40px', borderTop: '1px solid var(--border-subtle)', opacity: blocked ? 0.5 : 1, cursor: 'pointer', background: open ? 'var(--surface-hover)' : 'transparent' }}>
-        <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeNow ? 'var(--green)' : pending ? 'var(--amber)' : 'var(--text-faint)', boxShadow: activeNow ? '0 0 5px var(--green)' : 'none' }} title={activeNow ? 'active now' : status} />
+        <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeNow ? 'var(--green)' : pending ? 'var(--amber)' : 'var(--text-faint)', boxShadow: activeNow ? '0 0 5px var(--green)' : 'none' }} title={activeNow ? t('devices.ipActiveNow') : t(IP_STATUS_KEY[status])} />
         <span style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600, color: 'var(--text-bright)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           <span style={{ color: 'var(--text-faint)', marginRight: 4, display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s' }}>▸</span>{ip.ip}
         </span>
         <span style={{ fontSize: 11, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={[ip.city, ip.region, ip.country].filter(Boolean).join(', ')}>
           {[ip.city, ip.region, ip.country].filter((x, i, a) => x && a.indexOf(x) === i).join(', ') || '—'}
-          <span style={{ color: (ip.proxy || ip.hosting) ? 'var(--red)' : ip.mobile ? 'var(--amber)' : 'var(--text-faint)', marginLeft: 5, fontWeight: (ip.proxy || ip.hosting) ? 700 : 400 }}>{(ip.proxy || ip.hosting) ? 'datacenter' : ip.mobile ? 'mobile' : 'fixed'}</span>
+          <span style={{ color: (ip.proxy || ip.hosting) ? 'var(--red)' : ip.mobile ? 'var(--amber)' : 'var(--text-faint)', marginLeft: 5, fontWeight: (ip.proxy || ip.hosting) ? 700 : 400 }}>{(ip.proxy || ip.hosting) ? t('devices.ipDatacenter') : ip.mobile ? t('ak.devMobile') : t('devices.ipFixed')}</span>
         </span>
         <span style={{ fontSize: 12, fontWeight: 600, color: (ip.conns ?? 0) > 0 ? 'var(--text-bright)' : 'var(--text-faint)', textAlign: 'right' }}>{ip.conns ?? 0}</span>
-        <span style={{ fontSize: 11, color: 'var(--text-dim)', textAlign: 'right' }} title={`first seen ${fmtAgo(ip.firstSeen)} · last ${fmtAgo(ip.lastSeen)}`}>{fmtAgo(ip.firstSeen)}</span>
-        <span><Chip text={blocked ? 'blocked' : st.label} color={blocked ? 'var(--red)' : st.color} bg={blocked ? 'var(--red-dim)' : st.bg} title={st.title} /></span>
+        <span style={{ fontSize: 11, color: 'var(--text-dim)', textAlign: 'right' }} title={t('devices.firstLastSeen', { first: fmtAgo(ip.firstSeen, t), last: fmtAgo(ip.lastSeen, t) })}>{fmtAgo(ip.firstSeen, t)}</span>
+        <span><Chip text={blocked ? t('devices.ipBlocked') : st.label} color={blocked ? 'var(--red)' : st.color} bg={blocked ? 'var(--red-dim)' : st.bg} title={st.title} /></span>
         <span style={{ textAlign: 'right' }}><KB email={email} ips={[ip.ip]} onRefresh={onRefresh} size="xs" /></span>
       </div>
-      {open && <FlowTable flows={ipFlows} proto={proto} empty="No recent connections logged for this IP." />}
+      {open && <FlowTable flows={ipFlows} proto={proto} empty={t('devices.noFlowsIp')} />}
     </>
   );
 }
 function IpTable({ ips, email, flows, proto, onRefresh }: { ips: NetIp[]; email: string; flows: ConnFlow[]; proto: string; onRefresh: () => void }) {
+  const { t } = useI18n();
   return (
     <div style={{ background: 'var(--bg)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: IP_GRID, gap: 8, alignItems: 'center', padding: '5px 14px 5px 40px', borderTop: '1px solid var(--border-subtle)' }}>
-        <IpHeadCell> </IpHeadCell><IpHeadCell>Source IP</IpHeadCell><IpHeadCell>Location · type</IpHeadCell>
-        <IpHeadCell right>Conns</IpHeadCell><IpHeadCell right>First</IpHeadCell><IpHeadCell>Why trusted</IpHeadCell><IpHeadCell right>Action</IpHeadCell>
+        <IpHeadCell> </IpHeadCell><IpHeadCell>{t('devices.colSourceIp')}</IpHeadCell><IpHeadCell>{t('devices.colLocationType')}</IpHeadCell>
+        <IpHeadCell right>{t('devices.colConns')}</IpHeadCell><IpHeadCell right>{t('devices.colFirst')}</IpHeadCell><IpHeadCell>{t('devices.colWhyTrusted')}</IpHeadCell><IpHeadCell right>{t('devices.colAction')}</IpHeadCell>
       </div>
       {ips.map((item) => <IpRow key={`${item.status}-${item.ip.ip}`} item={item} email={email} flows={flows} proto={proto} onRefresh={onRefresh} />)}
-      <div style={{ padding: '4px 14px 6px 40px', fontSize: 9, color: 'var(--text-faint)' }}>click an IP to see its connection flows</div>
+      <div style={{ padding: '4px 14px 6px 40px', fontSize: 9, color: 'var(--text-faint)' }}>{t('devices.clickIpHint')}</div>
     </div>
   );
 }
 
 // ── Network row ─────────────────────────────────────────────────────────────────
 function NetworkRow({ net, email, flows, proto, onRefresh }: { net: Network; email: string; flows: ConnFlow[]; proto: string; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const p = net.ips.filter((i) => i.status === 'pending').length;
   const b = net.ips.filter((i) => i.status === 'blocked').length;
@@ -264,20 +290,20 @@ function NetworkRow({ net, email, flows, proto, onRefresh }: { net: Network; ema
         <span style={{ fontFamily: 'monospace', fontSize: 9, fontWeight: 700, padding: '1px 5px', borderRadius: 4, background: 'var(--surface-hover)', border: `1px solid ${net.conflict ? 'var(--red)' : 'var(--border)'}`, color: net.conflict ? 'var(--red)' : 'var(--text-dim)' }}>{net.flag} {net.country || '??'}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12, color: 'var(--text-bright)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {net.isp}
+            {net.isp === UNKNOWN_NETWORK ? t('devices.unknownNetwork') : net.isp}
             {(net.city || net.region) ? <span style={{ color: 'var(--text-dim)' }}> · {[net.city, net.region].filter((x, i, a) => x && a.indexOf(x) === i).join(', ')}</span> : null}
             <span style={{ marginLeft: 6, fontSize: 10, fontFamily: 'monospace', color: 'var(--text-faint)' }}>{net.cidrs.join(' · ')}</span>
           </div>
           <div style={{ fontSize: 10, color: net.conflict ? 'var(--red)' : 'var(--text-dim)', marginTop: 1, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <span>{net.ips.length} IP{net.ips.length === 1 ? '' : 's'}</span>
-            <span>· {net.conns} conns</span>
-            {net.mobileLabel && <span>· {net.mobileLabel}</span>}
-            {net.datacenter && <span style={{ color: 'var(--red)', fontWeight: 700 }}>· datacenter/proxy</span>}
-            <span>· {net.activeNow ? 'active now' : `last ${fmtAgo(net.lastActive)}`}</span>
-            {net.expected === 'yes' && <span style={{ color: 'var(--green)' }}>· expected ISP</span>}
-            {net.expected === 'no' && <span style={{ color: 'var(--red)', fontWeight: 700 }}>· not an expected ISP</span>}
-            {p > 0 && <span style={{ color: 'var(--amber)' }}>· {p} pending</span>}
-            {b > 0 && <span style={{ color: 'var(--text-faint)' }}>· {b} blocked</span>}
+            <span>{t(net.ips.length === 1 ? 'devices.ipCountOne' : 'devices.ipCountMany', { n: String(net.ips.length) })}</span>
+            <span>· {t('devices.connsCount', { n: String(net.conns) })}</span>
+            {net.mobileLabel && <span>· {t(NET_TYPE_KEY[net.mobileLabel])}</span>}
+            {net.datacenter && <span style={{ color: 'var(--red)', fontWeight: 700 }}>· {t('devices.datacenterProxy')}</span>}
+            <span>· {net.activeNow ? t('devices.netActiveNow') : t('devices.lastActive', { when: fmtAgo(net.lastActive, t) })}</span>
+            {net.expected === 'yes' && <span style={{ color: 'var(--green)' }}>· {t('devices.expectedIsp')}</span>}
+            {net.expected === 'no' && <span style={{ color: 'var(--red)', fontWeight: 700 }}>· {t('devices.notExpectedIsp')}</span>}
+            {p > 0 && <span style={{ color: 'var(--amber)' }}>· {t('user.pendingShort', { count: String(p) })}</span>}
+            {b > 0 && <span style={{ color: 'var(--text-faint)' }}>· {t('user.blockedShort', { count: String(b) })}</span>}
           </div>
         </div>
         {net.activeNow && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--green)', boxShadow: '0 0 5px var(--green)', flexShrink: 0 }} />}
@@ -290,7 +316,9 @@ function NetworkRow({ net, email, flows, proto, onRefresh }: { net: Network; ema
 
 // ── Key drill-down (networks ↔ flows) — the deep view, shared by review + in-posture ─
 function KeyDrillDown({ u, onRefresh }: { u: UserStat; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [view, setView] = useState<'networks' | 'flows'>('networks');
+  const dim = (v: React.ReactNode) => <span style={{ color: 'var(--text-dim)' }}>{v}</span>;
   const nets = buildNetworks(u);
   const proto = u.vpnProtocol ? [u.vpnProtocol.protocol, u.vpnProtocol.security].filter(Boolean).join('-') : 'vpn';
   const flows = u.flows ?? [];
@@ -300,25 +328,25 @@ function KeyDrillDown({ u, onRefresh }: { u: UserStat; onRefresh: () => void }) 
   return (
     <div style={{ background: 'var(--bg)' }}>
       <div style={{ padding: '5px 12px 5px 24px', fontSize: 10, color: 'var(--text-faint)', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px solid var(--border-subtle)' }}>
-        <span>key age <span style={{ color: 'var(--text-dim)' }}>{fmtAgo(u.first_seen)}</span></span>
-        <span><span style={{ color: 'var(--text-dim)' }}>{u.conns_24h}</span> conns/24h · peak <span style={{ color: 'var(--text-dim)' }}>{u.deviceEstimate?.peakToday ?? 0}</span></span>
-        <span><span style={{ color: 'var(--text-dim)' }}>{u.sessions.length}</span> sessions · {fmtDur(sessMin)}</span>
+        <span>{fill(t('devices.keyAge'), { age: dim(fmtAgo(u.first_seen, t)) })}</span>
+        <span>{fill(t('devices.conns24hPeak'), { n: dim(u.conns_24h), peak: dim(u.deviceEstimate?.peakToday ?? 0) })}</span>
+        <span>{fill(t('devices.sessionsDur'), { n: dim(u.sessions.length), dur: fmtDur(sessMin, t) })}</span>
         {u.traffic && <span>↑<span style={{ color: 'var(--text-dim)' }}>{fmtBytes(u.traffic.up)}</span> ↓<span style={{ color: 'var(--text-dim)' }}>{fmtBytes(u.traffic.down)}</span></span>}
-        {topDests && <span>top dest: <span style={{ color: 'var(--text-dim)', fontFamily: 'monospace' }}>{topDests}</span></span>}
+        {topDests && <span>{fill(t('devices.topDest'), { list: <span style={{ color: 'var(--text-dim)', fontFamily: 'monospace' }}>{topDests}</span> })}</span>}
         <span style={{ flex: 1 }} />
         <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
           {(['networks', 'flows'] as const).map((v) => (
             <button key={v} onClick={() => setView(v)}
               style={{ border: 'none', background: view === v ? 'var(--accent)' : 'transparent', color: view === v ? 'var(--bg)' : 'var(--text-dim)', padding: '3px 10px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}>
-              {v === 'networks' ? `Networks ${nets.length}` : `Flows ${flows.length}`}
+              {v === 'networks' ? t('devices.tabNetworks', { n: String(nets.length) }) : t('devices.tabFlows', { n: String(flows.length) })}
             </button>
           ))}
         </div>
       </div>
       {view === 'flows'
-        ? <FlowTable flows={flows} proto={proto} empty="No recent connections logged for this key." />
+        ? <FlowTable flows={flows} proto={proto} empty={t('devices.noFlowsKey')} />
         : nets.length === 0
-          ? <div style={{ padding: '8px 24px', fontSize: 11, color: 'var(--text-faint)', borderTop: '1px solid var(--border-subtle)' }}>No devices seen.</div>
+          ? <div style={{ padding: '8px 24px', fontSize: 11, color: 'var(--text-faint)', borderTop: '1px solid var(--border-subtle)' }}>{t('devices.noDevices')}</div>
           : nets.map((net) => <NetworkRow key={net.isp} net={net} email={u.email} flows={flows} proto={proto} onRefresh={onRefresh} />)}
     </div>
   );
@@ -356,16 +384,23 @@ function evalKeyPosture(u: UserStat, preset: PosturePreset): PostureResult {
   });
 }
 
-const STATE_META: Record<PostureState, { label: string; color: string; bg: string }> = {
-  out:    { label: 'out of posture', color: 'var(--red)',   bg: 'var(--red-dim)' },
-  review: { label: 'needs review',   color: 'var(--amber)', bg: 'var(--amber-dim)' },
-  in:     { label: 'in posture',     color: 'var(--green)', bg: 'var(--green-dim)' },
+const STATE_META: Record<PostureState, { labelKey: string; color: string; bg: string }> = {
+  out:    { labelKey: 'devices.stateOut',    color: 'var(--red)',   bg: 'var(--red-dim)' },
+  review: { labelKey: 'devices.stateReview', color: 'var(--amber)', bg: 'var(--amber-dim)' },
+  in:     { labelKey: 'devices.stateIn',     color: 'var(--green)', bg: 'var(--green-dim)' },
+};
+const PRESET_LABEL_KEY: Record<PosturePreset, string> = {
+  strict: 'settings.postureStrict', balanced: 'settings.postureBalanced', open: 'devices.presetOpen',
+};
+const PRESET_BLURB_KEY: Record<PosturePreset, string> = {
+  strict: 'devices.blurbStrict', balanced: 'devices.blurbBalanced', open: 'devices.noLimits',
 };
 const VIOLATION_ICON: Record<Violation['rule'], string> = {
   max_networks: '⚂', impossible_travel: '🌐', new_isp: '🛜', geo: '📍', traffic: '📈', datacenter: '🖥', conflict: '⚠',
 };
 
 function PresetSelect({ email, preset, onChanged }: { email: string; preset: PosturePreset; onChanged: () => void }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   async function pick(p: PosturePreset) {
     if (p === preset) return;
@@ -377,15 +412,16 @@ function PresetSelect({ email, preset, onChanged }: { email: string; preset: Pos
   }
   return (
     <select value={preset} disabled={busy} onClick={(e) => e.stopPropagation()} onChange={(e) => pick(e.target.value as PosturePreset)}
-      title={PRESET_META[preset].blurb}
+      title={t(PRESET_BLURB_KEY[preset])}
       style={{ background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-dim)', fontSize: 10, fontWeight: 700, padding: '3px 6px', fontFamily: 'inherit', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: 0.4 }}>
-      {PRESET_ORDER.map((p) => <option key={p} value={p}>{PRESET_META[p].label}</option>)}
+      {PRESET_ORDER.map((p) => <option key={p} value={p}>{t(PRESET_LABEL_KEY[p])}</option>)}
     </select>
   );
 }
 
 // ── Group-level posture — "apply to the whole group" (clears per-key overrides) ──
 function GroupPresetSelect({ group, emails, current, onChanged }: { group: string; emails: string[]; current?: PosturePreset; onChanged: () => void }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   async function pick(p: string) {
     if (!p) return;
@@ -397,38 +433,39 @@ function GroupPresetSelect({ group, emails, current, onChanged }: { group: strin
   }
   return (
     <select value={current ?? ''} disabled={busy} onClick={(e) => e.stopPropagation()} onChange={(e) => pick(e.target.value)}
-      title="Apply one posture to every key in this group"
+      title={t('devices.groupPresetTitle')}
       style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-faint)', fontSize: 9, fontWeight: 700, padding: '2px 5px', fontFamily: 'inherit', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: 0.4 }}>
-      <option value="">set all…</option>
-      {PRESET_ORDER.map((p) => <option key={p} value={p}>{PRESET_META[p].label}</option>)}
+      <option value="">{t('devices.setAll')}</option>
+      {PRESET_ORDER.map((p) => <option key={p} value={p}>{t(PRESET_LABEL_KEY[p])}</option>)}
     </select>
   );
 }
 
 // ── In-app help — what each posture includes (customer-readable) ─────────────────
 function PostureHelp() {
+  const { t } = useI18n();
   const cards: { p: PosturePreset; rules: string[] }[] = [
-    { p: 'strict',   rules: ['1 network at a time', 'home country only', 'blocks new ISPs', 'blocks datacenter/proxy IPs'] },
-    { p: 'balanced', rules: ['up to 2 networks at once', 'warns on a new ISP or country', 'ignores same-network churn', 'flags datacenter IPs for review'] },
-    { p: 'open',     rules: ['no limits', 'nothing is flagged', '(use for your own / power keys)'] },
+    { p: 'strict',   rules: ['devices.ruleStrictOneNetwork', 'devices.ruleStrictHomeCountry', 'devices.ruleStrictNewIsps', 'devices.ruleStrictDatacenter'] },
+    { p: 'balanced', rules: ['devices.ruleBalancedTwoNetworks', 'devices.ruleBalancedWarns', 'devices.ruleBalancedChurn', 'devices.ruleBalancedDatacenter'] },
+    { p: 'open',     rules: ['devices.noLimits', 'devices.ruleOpenNothingFlagged', 'devices.ruleOpenUseFor'] },
   ];
   const colorOf = (p: PosturePreset) => p === 'strict' ? 'var(--red)' : p === 'balanced' ? 'var(--accent)' : 'var(--text-faint)';
   return (
     <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 14, background: 'var(--surface)' }}>
-      <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--text-dim)', marginBottom: 8 }}>What each posture does</div>
+      <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--text-dim)', marginBottom: 8 }}>{t('devices.helpTitle')}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
         {cards.map(({ p, rules }) => (
           <div key={p} style={{ border: `1px solid ${colorOf(p)}55`, borderRadius: 6, padding: '8px 10px', background: 'var(--bg)' }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: colorOf(p), textTransform: 'uppercase', letterSpacing: 0.5 }}>{PRESET_META[p].label}{p === 'balanced' && <span style={{ fontSize: 8, color: 'var(--text-faint)', marginLeft: 5 }}>DEFAULT</span>}</div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: colorOf(p), textTransform: 'uppercase', letterSpacing: 0.5 }}>{t(PRESET_LABEL_KEY[p])}{p === 'balanced' && <span style={{ fontSize: 8, color: 'var(--text-faint)', marginLeft: 5 }}>{t('devices.default')}</span>}</div>
             <ul style={{ margin: '6px 0 0', paddingLeft: 16, fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.6 }}>
-              {rules.map((r, i) => <li key={i}>{r}</li>)}
+              {rules.map((r) => <li key={r}>{t(r)}</li>)}
             </ul>
           </div>
         ))}
       </div>
       <div style={{ marginTop: 9, fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.6 }}>
-        <span style={{ color: 'var(--red)' }}>⚠ Always on (every posture, even Open):</span> impossible travel (one key in two far-apart places at once) and a concurrent 2-ISP conflict. These always flag — and clear when you Keep or Block the networks involved.
-        <br />Set a posture <b>per key</b> (the dropdown on each row) or <b>for a whole group</b> (the &quot;set all&quot; dropdown on the group header).
+        <span style={{ color: 'var(--red)' }}>⚠ {t('devices.alwaysOnLabel')}</span> {t('devices.alwaysOnText')}
+        <br />{fill(t('devices.helpHowToSet'), { perKey: <b>{t('devices.helpPerKey')}</b>, wholeGroup: <b>{t('devices.helpWholeGroup')}</b> })}
       </div>
     </div>
   );
@@ -436,6 +473,7 @@ function PostureHelp() {
 
 // ── Review card — a key out of / needing review against its posture ─────────────
 function ReviewCard({ u, preset, result, onRefresh }: { u: UserStat; preset: PosturePreset; result: PostureResult; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const nets = buildNetworks(u);
   const name = u.meta?.displayName ?? u.email;
@@ -447,10 +485,10 @@ function ReviewCard({ u, preset, result, onRefresh }: { u: UserStat; preset: Pos
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: sm.bg }}>
         <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'var(--surface)', color: sm.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{name.charAt(0).toUpperCase()}</div>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{name}<span style={{ color: 'var(--text-faint)', fontWeight: 400, marginLeft: 6 }}>· {u.meta?.group ?? 'Ungrouped'}</span></div>
-          <div style={{ fontSize: 9, color: sm.color, textTransform: 'uppercase', letterSpacing: 0.4, fontWeight: 700 }}>{sm.label}</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{name}<span style={{ color: 'var(--text-faint)', fontWeight: 400, marginLeft: 6 }}>· {groupLabel(u.meta?.group ?? UNGROUPED, t)}</span></div>
+          <div style={{ fontSize: 9, color: sm.color, textTransform: 'uppercase', letterSpacing: 0.4, fontWeight: 700 }}>{t(sm.labelKey)}</div>
         </div>
-        <span style={{ fontSize: 9, color: 'var(--text-faint)', textTransform: 'uppercase' }}>posture</span>
+        <span style={{ fontSize: 9, color: 'var(--text-faint)', textTransform: 'uppercase' }}>{t('devices.posture')}</span>
         <PresetSelect email={u.email} preset={preset} onChanged={onRefresh} />
       </div>
 
@@ -465,7 +503,7 @@ function ReviewCard({ u, preset, result, onRefresh }: { u: UserStat; preset: Pos
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button onClick={() => setOpen((o) => !o)}
             style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-dim)', fontSize: 11, fontWeight: 600, padding: '5px 11px', cursor: 'pointer', fontFamily: 'inherit' }}>
-            {open ? '▾ Hide details' : '▸ Investigate'}
+            {open ? `▾ ${t('devices.hideDetails')}` : `▸ ${t('devices.investigate')}`}
           </button>
         </div>
       </div>
@@ -476,6 +514,7 @@ function ReviewCard({ u, preset, result, onRefresh }: { u: UserStat; preset: Pos
 
 // ── In-posture row — quiet, collapsed, expandable to the drill-down ─────────────
 function InPostureRow({ u, preset, onRefresh }: { u: UserStat; preset: PosturePreset; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const nets = buildNetworks(u);
   const name = u.meta?.displayName ?? u.email;
@@ -490,11 +529,11 @@ function InPostureRow({ u, preset, onRefresh }: { u: UserStat; preset: PosturePr
         {chev(open)}
         <span style={{ color: 'var(--green)', fontSize: 13 }}>✓</span>
         <div style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--accent-dim)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{name.charAt(0).toUpperCase()}</div>
-        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-bright)', minWidth: 90 }}>{name}{u.meta?.isOwner && <span style={{ marginLeft: 5, fontSize: 8, color: 'var(--accent)', fontWeight: 800 }}>OWNER</span>}</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-bright)', minWidth: 90 }}>{name}{u.meta?.isOwner && <span style={{ marginLeft: 5, fontSize: 8, color: 'var(--accent)', fontWeight: 800 }}>{t('user.owner')}</span>}</span>
         <PresetSelect email={u.email} preset={preset} onChanged={onRefresh} />
-        <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{live} network{live === 1 ? '' : 's'}{countries ? ` · ${countries}` : ''}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t(live === 1 ? 'devices.networkOne' : 'devices.networkMany', { n: String(live) })}{countries ? ` · ${countries}` : ''}</span>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 10, color: u.status === 'online' ? 'var(--green)' : 'var(--text-faint)' }}>{u.status === 'online' ? '● online' : fmtAgo(u.last_seen)}</span>
+        <span style={{ fontSize: 10, color: u.status === 'online' ? 'var(--green)' : 'var(--text-faint)' }}>{u.status === 'online' ? `● ${t('devices.online')}` : fmtAgo(u.last_seen, t)}</span>
       </div>
       {open && <KeyDrillDown u={u} onRefresh={onRefresh} />}
     </div>
@@ -503,7 +542,7 @@ function InPostureRow({ u, preset, onRefresh }: { u: UserStat; preset: PosturePr
 
 // ── Page ────────────────────────────────────────────────────────────────────────
 export default function DevicesPageClient() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const { data, mutate } = useSWR<StatsResponse>(apiUrl('/api/stats'), fetcher, { refreshInterval: 30_000 });
   const { data: postureStore, mutate: mutatePosture } = useSWR<PostureStore>(apiUrl('/api/posture'), fetcher, { refreshInterval: 60_000 });
   const [search, setSearch] = useState('');
@@ -532,7 +571,7 @@ export default function DevicesPageClient() {
   // In-posture, grouped (group sections preserved per the owner's earlier ask).
   const byGroup = new Map<string, typeof inPosture>();
   for (const e of inPosture) {
-    const g = e.u.meta?.group ?? 'Ungrouped';
+    const g = e.u.meta?.group ?? UNGROUPED;
     if (!byGroup.has(g)) byGroup.set(g, []);
     byGroup.get(g)!.push(e);
   }
@@ -542,7 +581,7 @@ export default function DevicesPageClient() {
   // All emails per group (both buckets) — so "set all" on a group header reaches every key.
   const groupEmails = new Map<string, string[]>();
   for (const e of evaluated) {
-    const g = e.u.meta?.group ?? 'Ungrouped';
+    const g = e.u.meta?.group ?? UNGROUPED;
     if (!groupEmails.has(g)) groupEmails.set(g, []);
     groupEmails.get(g)!.push(e.u.email);
   }
@@ -551,39 +590,33 @@ export default function DevicesPageClient() {
     <div style={{ padding: '22px 26px' }}>
       <header style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16, paddingBottom: 14, borderBottom: '1px solid var(--border-subtle)' }}>
         <div>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--accent)' }}>● {t('sidebar.navDevices')} · posture</span>
+          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase', color: 'var(--accent)' }}>● {t('sidebar.navDevices')} · {t('devices.posture')}</span>
           <div style={{ marginTop: 4, fontFamily: 'ui-monospace,monospace', fontSize: 11, fontWeight: 500, color: 'var(--text-faint)' }}>
-            {users.length} keys · <span style={{ color: 'var(--green)' }}>{inPosture.length} in posture</span>
-            {needCount > 0 && <span style={{ color: 'var(--red)', marginLeft: 8 }}>· {needCount} need review</span>}
+            {t('devices.keysCount', { n: String(users.length) })} · <span style={{ color: 'var(--green)' }}>{t('devices.inPostureCount', { n: String(inPosture.length) })}</span>
+            {needCount > 0 && <span style={{ color: 'var(--red)', marginLeft: 8 }}>· {t('devices.needReviewCount', { n: String(needCount) })}</span>}
           </div>
           <div style={{ marginTop: 5 }}>
             <button onClick={() => setHelpOpen((o) => !o)}
               style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-dim)', fontSize: 10, fontWeight: 600, padding: '3px 9px', cursor: 'pointer', fontFamily: 'inherit' }}>
-              {helpOpen ? '▾ Hide posture help' : 'ⓘ What is a posture?'}
+              {helpOpen ? `▾ ${t('devices.hideHelp')}` : `ⓘ ${t('devices.whatIsPosture')}`}
             </button>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <input type="text" placeholder="search…" value={search} onChange={(e) => setSearch(e.target.value)}
+          <input type="text" placeholder={t('devices.search')} value={search} onChange={(e) => setSearch(e.target.value)}
             style={{ background: 'var(--surface-hover)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-bright)', fontSize: 11, padding: '5px 10px', outline: 'none', width: 140, fontFamily: 'inherit' }} />
-          <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
-            {(['en', 'ru', 'es', 'pt'] as const).map((choice) => (
-              <button key={choice} onClick={() => setLang(choice)}
-                style={{ border: 'none', background: lang === choice ? 'var(--accent)' : 'transparent', color: lang === choice ? 'var(--bg)' : 'var(--text-dim)', padding: '5px 10px', cursor: 'pointer', fontFamily: 'ui-monospace,monospace', fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>{choice}</button>
-            ))}
-          </div>
         </div>
       </header>
 
       {!data ? (
-        <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-dim)', fontSize: 12 }}>Loading…</div>
+        <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-dim)', fontSize: 12 }}>{t('ak.loading')}</div>
       ) : (
         <>
           {helpOpen && <PostureHelp />}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 2px 10px' }}>
             <span style={{ color: needCount ? 'var(--red)' : 'var(--green)', fontSize: 14 }}>{needCount ? '⚠' : '✓'}</span>
             <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: needCount ? 'var(--red)' : 'var(--green)' }}>
-              {needCount ? `Needs review · ${needCount}` : 'All keys in posture'}
+              {needCount ? t('devices.needsReviewHeading', { n: String(needCount) }) : t('devices.allInPosture')}
             </span>
           </div>
           {review.map((e) => <ReviewCard key={e.u.uuid} u={e.u} preset={e.preset} result={e.result} onRefresh={onRefresh} />)}
@@ -593,13 +626,13 @@ export default function DevicesPageClient() {
               <div onClick={() => setInOpen((o) => !o)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '8px 11px', background: 'var(--surface-hover)', cursor: 'pointer' }}>
                 {chev(inOpen)}
                 <span style={{ color: 'var(--green)', fontSize: 13 }}>✓</span>
-                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--green)' }}>In posture · {inPosture.length}</span>
-                <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>nothing to do — expand to browse</span>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--green)' }}>{t('devices.inPostureHeading', { n: String(inPosture.length) })}</span>
+                <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('devices.nothingToDo')}</span>
               </div>
               {inOpen && inGroups.map(([group, es]) => (
                 <div key={group}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '5px 12px', background: 'var(--surface)', borderTop: '1px solid var(--border-subtle)' }}>
-                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--accent)' }}>{group} · {es.length}</span>
+                    <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--accent)' }}>{groupLabel(group, t)} · {es.length}</span>
                     <span style={{ flex: 1 }} />
                     <GroupPresetSelect group={group} emails={groupEmails.get(group) ?? []} current={postureStore?.groups?.[group]} onChanged={onRefresh} />
                   </div>

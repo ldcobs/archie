@@ -2,12 +2,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { copyText } from '@/lib/clipboard';
 import useSWR from 'swr';
+import Link from 'next/link';
 import { apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import type { UserStat } from '@/lib/types';
 import { protocolColor, protocolName } from '@/lib/protocol-catalog';
-import { useI18n } from '@/lib/i18n';
-import { PRESET_META, PRESET_ORDER, resolvePreset, type PosturePreset, type PostureStore } from '@/lib/posture';
+import { useI18n, type Lang } from '@/lib/i18n';
+import { PRESET_ORDER, resolvePreset, type PosturePreset, type PostureStore } from '@/lib/posture';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmtBytes(b: number): string {
@@ -17,22 +18,26 @@ function fmtBytes(b: number): string {
   if (b >= 1e6)  return (b / 1e6).toFixed(0) + ' MB';
   return (b / 1e3).toFixed(0) + ' KB';
 }
-function fmtDate(iso: string | null | undefined): string {
+type TFn = (k: string, v?: Record<string, string>) => string;
+
+// Month names follow the chosen language; the day-month-year order stays the same.
+const DATE_LOCALE: Record<Lang, string> = { en: 'en-GB', ru: 'ru-RU', es: 'es-ES', pt: 'pt-BR' };
+function fmtDate(iso: string | null | undefined, lang: Lang): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleDateString(DATE_LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
-function fmtShortDate(iso: string | null | undefined): string {
+function fmtShortDate(iso: string | null | undefined, lang: Lang): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(iso).toLocaleDateString(DATE_LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric' });
 }
-function fmtLastSeen(iso: string | null): string {
-  if (!iso) return 'Never';
+function fmtLastSeen(iso: string | null, t: TFn): string {
+  if (!iso) return t('ak.lastSeenNever');
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (m < 2)  return 'Just now';
-  if (m < 60) return `${m} minutes ago`;
+  if (m < 2)  return t('ak.justNow');
+  if (m < 60) return t('ak.minutesAgo', { n: String(m) });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return t('keys.nAgo', { n: String(h), unit: t('time.h') });
+  return t('keys.nAgo', { n: String(Math.floor(h / 24)), unit: t('time.d') });
 }
 function keyStatus(u: UserStat): 'Active' | 'Disabled' | 'Expired' {
   if (u.meta?.disabled) return 'Disabled';
@@ -51,17 +56,17 @@ function calcRisk(u: UserStat): 'High' | 'Medium' | 'Low' {
 }
 // Specific, human explanation of the current risk — used in the action banner.
 // Keep in sync with riskReason in VpnUsersPageClient.tsx.
-function riskReason(u: UserStat): string {
+function riskReason(u: UserStat, t: TFn): string {
   const de = u.deviceEstimate;
   if (de.ispConflict) {
     const isps = de.conflictIsps.length ? ` (${de.conflictIsps.join(', ')})` : '';
-    return `This key is active from ${de.conflictIsps.length || 2} different ISPs at the same time${isps} — a strong sign it is being shared across people or locations.`;
+    return t('ak.riskWhyHigh', { n: String(de.conflictIsps.length || 2), isps });
   }
   const parts: string[] = [];
-  if ((u.devices?.pending_count ?? 0) > 0) parts.push(`${u.devices?.pending_count} device(s) pending approval`);
-  if (de.sourceIps.length > 6) parts.push(`${de.sourceIps.length} IPs seen today (likely roaming, not necessarily shared)`);
-  if (u.new_ips.length > 1) parts.push(`${u.new_ips.length} new IPs recently`);
-  return parts.length ? parts.join('; ') + '.' : 'No concurrency or sharing signals.';
+  if ((u.devices?.pending_count ?? 0) > 0) parts.push(t('ak.riskTipPending', { n: String(u.devices?.pending_count ?? 0) }));
+  if (de.sourceIps.length > 6) parts.push(t('ak.riskWhyIpsToday', { n: String(de.sourceIps.length) }));
+  if (u.new_ips.length > 1) parts.push(t('ak.riskWhyNewIps', { n: String(u.new_ips.length) }));
+  return parts.length ? parts.join('; ') + '.' : t('ak.riskWhyNone');
 }
 const RISK_SEGMENTS: Record<string, number> = { Low: 1, Medium: 3, High: 5 };
 const RISK_COLOR:    Record<string, string>  = { Low: 'var(--green)', Medium: 'var(--amber)', High: 'var(--red)' };
@@ -88,13 +93,23 @@ function groupColor(name: string): string {
 }
 
 const PROTO_PRESETS = [
-  { id: 'standard',    label: 'Standard',    protocols: ['vless-reality'] },
-  { id: 'compatible',  label: 'Compatible',  protocols: ['vless-reality', 'vmess-ws-tls'] },
-  { id: 'universal',   label: 'Universal',   protocols: ['vless-reality', 'vmess-ws-tls', 'trojan-tls'] },
-  { id: 'performance', label: 'Performance', protocols: ['vless-reality', 'hysteria2', 'wireguard'] },
-  { id: 'cdn-safe',    label: 'CDN Safe',    protocols: ['vless-ws-tls', 'vless-grpc-tls'] },
-  { id: 'legacy',      label: 'Legacy',      protocols: ['vmess-ws-tls', 'vmess-grpc-tls', 'shadowsocks'] },
+  { id: 'standard',    labelKey: 'ak.presetStandard',    protocols: ['vless-reality'] },
+  { id: 'compatible',  labelKey: 'ak.presetCompatible',  protocols: ['vless-reality', 'vmess-ws-tls'] },
+  { id: 'universal',   labelKey: 'ak.presetUniversal',   protocols: ['vless-reality', 'vmess-ws-tls', 'trojan-tls'] },
+  { id: 'performance', labelKey: 'ak.presetPerformance', protocols: ['vless-reality', 'hysteria2', 'wireguard'] },
+  { id: 'cdn-safe',    labelKey: 'ak.presetCdnSafe',     protocols: ['vless-ws-tls', 'vless-grpc-tls'] },
+  { id: 'legacy',      labelKey: 'ak.presetLegacy',      protocols: ['vmess-ws-tls', 'vmess-grpc-tls', 'shadowsocks'] },
 ];
+// Posture names and one-line summaries, by preset.
+const POSTURE_LABEL_KEY: Record<PosturePreset, string> = {
+  strict: 'settings.postureStrict', balanced: 'settings.postureBalanced', open: 'ak.postureOpen',
+};
+const POSTURE_BLURB_KEY: Record<PosturePreset, string> = {
+  strict: 'ak.postureBlurbStrict', balanced: 'ak.postureBlurbBalanced', open: 'ak.postureBlurbOpen',
+};
+const DEVICE_STATUS_KEY: Record<'approved' | 'pending' | 'blocked', string> = {
+  approved: 'ak.devStatusApproved', pending: 'ak.devStatusPending', blocked: 'ak.devStatusBlocked',
+};
 const ALL_PROTOCOLS = [
   'vless-reality', 'vless-ws-tls', 'vless-grpc-tls', 'vless-xhttp-tls', 'vless-httpupgrade',
   'vmess-ws-tls', 'vmess-grpc-tls', 'trojan-tls', 'trojan-ws-tls', 'shadowsocks', 'hysteria2', 'wireguard',
@@ -124,7 +139,7 @@ function ModalWrap({ onClose, title, children, width = 480 }: { onClose: () => v
 export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
   stat: UserStat; onClose: () => void; onRefresh: () => void; allStats: UserStat[];
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [tab, setTab]         = useState<PanelTab>('overview');
   const [modal, setModal]     = useState<ModalId>(null);
   const [uris, setUris]       = useState<UriEntry[]>([]);
@@ -187,6 +202,10 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
   const deviceLimit   = stat.devices?.limit ?? 0;
   const dailyAvgGB    = trafficBytes > 0 ? (trafficBytes / 1e9 / 30) : 0;
   const assignedProtocols = meta?.protocols ?? [];
+  // Exit route: which gateway, if any, this key's traffic leaves through.
+  const { data: gwData } = useSWR<{ gateways?: { tag: string; name: string; flag?: string }[]; user_assignments?: Record<string, string> }>(apiUrl('/api/gateways'), fetcher);
+  const exitGateways = Array.isArray(gwData?.gateways) ? gwData.gateways : [];
+  const exitGateway = exitGateways.find(g => g.tag === gwData?.user_assignments?.[stat.email]);
   const riskCol       = RISK_COLOR[risk];
   const riskSegs      = RISK_SEGMENTS[risk];
   const RISK_REASON   = { High: t('ak.riskReasonHigh'), Medium: t('ak.riskReasonMedium'), Low: t('ak.riskReasonLow') };
@@ -326,7 +345,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
       });
       if (!metaRes.ok) {
         const detail = await metaRes.json().catch(() => ({}));
-        throw new Error(detail.error ?? `Save failed (HTTP ${metaRes.status})`);
+        throw new Error(detail.error ?? t('ak.saveFailedHttp', { status: String(metaRes.status) }));
       }
       const devRes = await fetch(apiUrl(`/api/devices/${encodeURIComponent(stat.email)}/reset`), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -334,7 +353,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
       });
       if (!devRes.ok) {
         const detail = await devRes.json().catch(() => ({}));
-        throw new Error(detail.error ?? `Device limit save failed (HTTP ${devRes.status})`);
+        throw new Error(detail.error ?? t('ak.deviceLimitSaveFailedHttp', { status: String(devRes.status) }));
       }
       // Only close + refresh once we know the change actually persisted.
       setLimSaving(false);
@@ -342,7 +361,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
       onRefresh();
     } catch (e) {
       setLimSaving(false);
-      setLimErr(e instanceof Error ? e.message : 'Save failed');
+      setLimErr(e instanceof Error ? e.message : t('ak.saveFailed'));
     }
   };
 
@@ -373,7 +392,9 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
   }, [stat.email, onRefresh]);
 
   // Posture preset display
-  const presetMeta  = PRESET_META[currentPreset];
+  const presetLabel = t(POSTURE_LABEL_KEY[currentPreset]);
+  const presetBlurb = t(POSTURE_BLURB_KEY[currentPreset]);
+  const deviceCount = (n: number) => t(n === 1 ? 'ak.deviceCountOne' : 'ak.deviceCountMany', { n: String(n) });
   const presetColor = currentPreset === 'strict' ? 'var(--red)' : currentPreset === 'open' ? 'var(--green)' : 'var(--amber)';
 
   const TABS: { key: PanelTab; label: string }[] = [
@@ -437,7 +458,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
               <span style={{ fontSize: 14 }}>⚠️</span>
               <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--red)', letterSpacing: 0.2 }}>{t('ak.riskBannerTitle')}</span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45, marginBottom: 8 }}>{riskReason(stat)}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45, marginBottom: 8 }}>{riskReason(stat, t)}</div>
 
             {/* Per-IP targeted action: block the network you don't recognise, keep the legit one online */}
             <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 7 }}>{t('ak.riskBannerPickIp')}</div>
@@ -496,10 +517,10 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                   bg={status==='Active'?'var(--green-dim)':status==='Expired'?'var(--amber-dim)':'var(--surface-hover)'}
                   color={status==='Active'?'var(--green)':status==='Expired'?'var(--amber)':'var(--text-dim)'} />
               </InfoRow>
-              <InfoRow label={t('ak.created')}>{fmtDate(meta?.createdAt)}</InfoRow>
+              <InfoRow label={t('ak.created')}>{fmtDate(meta?.createdAt, lang)}</InfoRow>
               <InfoRow label={t('ak.lastSeenLabel')}>
                 <div style={{ textAlign: 'right' }}>
-                  <div>{fmtLastSeen(stat.last_seen)}</div>
+                  <div>{fmtLastSeen(stat.last_seen, t)}</div>
                   {stat.ips[0] && <div style={{ fontSize: 9, color: 'var(--text-faint)' }}>{stat.ips[0].ip}</div>}
                 </div>
               </InfoRow>
@@ -516,6 +537,16 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                   <span style={{ color: 'var(--text-faint)' }}>{t('ak.defaultProto')}</span>
                 )}
               </InfoRow>
+              {exitGateways.length > 0 && (
+                <InfoRow label={t('gateways.currentRoute')}>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ color: exitGateway ? 'var(--accent)' : undefined, fontWeight: exitGateway ? 600 : undefined }}>
+                      {exitGateway ? `${exitGateway.flag ?? ''} ${exitGateway.name || exitGateway.tag}`.trim() : t('gateways.exitDirect')}
+                    </div>
+                    <Link href="/gateways" style={{ fontSize: 9, color: 'var(--text-faint)' }}>{t('gateways.change')}</Link>
+                  </div>
+                </InfoRow>
+              )}
             </Card>
 
             {/* Subscription */}
@@ -550,13 +581,13 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
             <Card>
               <CardLabel>{t('ak.trafficUsed')}</CardLabel>
               <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-bright)', lineHeight: 1, marginBottom: 3 }}>{fmtBytes(trafficBytes)}</div>
-              <div style={{ fontSize: 10, color: limitGB ? 'var(--text-dim)' : '#00d4ff', marginBottom: 6, fontWeight: limitGB ? 600 : 800 }}>{limitGB ? `${limitGB} GB limit` : t('ak.unlimited')}</div>
+              <div style={{ fontSize: 10, color: limitGB ? 'var(--text-dim)' : '#00d4ff', marginBottom: 6, fontWeight: limitGB ? 600 : 800 }}>{limitGB ? t('ak.gbLimit', { n: String(limitGB) }) : t('ak.unlimited')}</div>
               {limitGB > 0 && (
                 <div style={{ height: 4, borderRadius: 2, background: 'var(--border)', overflow: 'hidden', marginBottom: 8 }}>
                   <div style={{ height: '100%', borderRadius: 2, width: `${trafficPct}%`, background: trafficBar }} />
                 </div>
               )}
-              <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('ak.sinceLabel')} {fmtShortDate(meta?.createdAt)}</div>
+              <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('ak.sinceLabel')} {fmtShortDate(meta?.createdAt, lang)}</div>
               <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('ak.dailyAvg')} {dailyAvgGB.toFixed(1)} GB</div>
             </Card>
 
@@ -598,17 +629,17 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
             </div>
             {/* Posture row — full width, visually distinct */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 7, background: 'var(--surface-hover)', border: '1px solid var(--border-subtle)', marginBottom: 8 }}>
-              <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, whiteSpace: 'nowrap' }}>Security posture</span>
-              <span style={{ padding: '2px 10px', borderRadius: 5, fontSize: 11, fontWeight: 800, background: `${presetColor}18`, color: presetColor, border: `1px solid ${presetColor}44` }}>{presetMeta.label}</span>
-              <span style={{ fontSize: 10, color: 'var(--text-faint)', flex: 1 }}>{presetMeta.blurb}</span>
-              <button onClick={() => setTab('limits')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: 10, fontWeight: 600, padding: 0, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>Change →</button>
+              <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.5, whiteSpace: 'nowrap' }}>{t('ak.posture')}</span>
+              <span style={{ padding: '2px 10px', borderRadius: 5, fontSize: 11, fontWeight: 800, background: `${presetColor}18`, color: presetColor, border: `1px solid ${presetColor}44` }}>{presetLabel}</span>
+              <span style={{ fontSize: 10, color: 'var(--text-faint)', flex: 1 }}>{presetBlurb}</span>
+              <button onClick={() => setTab('limits')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--accent)', fontSize: 10, fontWeight: 600, padding: 0, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>{t('ak.postureChange')}</button>
             </div>
             {/* Hard resource limits grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: '8px 8px' }}>
-              <SummaryCell label={t('ak.limDeviceLimit')} value={deviceLimit ? `${deviceLimit} devices` : t('ak.unlimited')} />
-              <SummaryCell label="Max networks" value={meta?.connectionLimit ? String(meta.connectionLimit) : t('ak.unlimited')} />
+              <SummaryCell label={t('ak.limDeviceLimit')} value={deviceLimit ? deviceCount(deviceLimit) : t('ak.unlimited')} />
+              <SummaryCell label={t('ak.limMaxNetworks')} value={meta?.connectionLimit ? String(meta.connectionLimit) : t('ak.unlimited')} />
               <SummaryCell label={t('ak.limTraffic')} value={limitGB ? `${limitGB} GB` : t('ak.unlimited')} />
-              <SummaryCell label={t('ak.limExpiry')} value={meta?.expiresAt ? new Date(meta.expiresAt).toLocaleDateString() : 'Never'} />
+              <SummaryCell label={t('ak.limExpiry')} value={meta?.expiresAt ? new Date(meta.expiresAt).toLocaleDateString() : t('ak.expiryNever')} />
             </div>
           </Card>
 
@@ -619,7 +650,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
               <ActionBtn icon="⧉"  label={t('ak.copySubscription')} onClick={() => copy(fullSubUrl)} active={copied} />
               <ActionBtn icon="⊞"  label={t('ak.showQr')}           onClick={() => setModal('qr')} />
               <ActionBtn icon="↻"  label={t('ak.rotateKey')}        color="#ffaa32" onClick={() => setModal('rotate')} />
-              <ActionBtn icon="✉"  label={working === 'invite' ? 'Generating…' : 'Resend invite'} onClick={handleResendInvite} loading={working === 'invite'} />
+              <ActionBtn icon="✉"  label={working === 'invite' ? t('ak.inviteGenerating') : t('ak.resendInvite')} onClick={handleResendInvite} loading={working === 'invite'} />
               <ActionBtn icon="⏸"  label={status === 'Disabled' ? t('ak.reEnableKey') : t('ak.disableKey')} onClick={handleDisable} loading={working === 'disable'} />
               <ActionBtn icon="↺"  label={t('ak.resetTraffic')}     onClick={handleResetTraffic} loading={working === 'reset'} />
               <ActionBtn icon="🗑" label={t('ak.deleteKey')}         color="#ff5555" onClick={handleDelete} loading={working === 'delete'} />
@@ -642,11 +673,11 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
 
             {/* ── Security Posture section ── */}
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Security posture</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{t('ak.posture')}</div>
               <div style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--surface-hover)', border: `1px solid ${presetColor}44` }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: presetColor }}>{presetMeta.label}</span>
-                  <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{presetMeta.blurb}</span>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: presetColor }}>{presetLabel}</span>
+                  <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{presetBlurb}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 5 }}>
                   {PRESET_ORDER.map(p => {
@@ -655,26 +686,26 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                     return (
                       <button key={p} onClick={() => handleSavePosture(p)} disabled={postureSaving}
                         style={{ flex: 1, padding: '6px 0', borderRadius: 6, border: `1.5px solid ${on ? col : 'var(--border)'}`, background: on ? `${col}1a` : 'var(--surface)', color: on ? col : 'var(--text-dim)', fontSize: 11, fontWeight: 700, cursor: postureSaving ? 'wait' : 'pointer', fontFamily: 'inherit' }}>
-                        {PRESET_META[p].label}
+                        {t(POSTURE_LABEL_KEY[p])}
                       </button>
                     );
                   })}
                 </div>
                 <div style={{ marginTop: 8, fontSize: 9.5, color: 'var(--text-faint)', lineHeight: 1.5 }}>
-                  Posture controls how Archie reacts when this key connects from a new location or ISP.
-                  It also drives the <strong style={{ color: 'var(--text-dim)' }}>Devices page</strong> for this key.
+                  {t('ak.postureDesc')}{' '}
+                  {t('ak.postureDrivesPre')} <strong style={{ color: 'var(--text-dim)' }}>{t('ak.postureDrivesBold')}</strong> {t('ak.postureDrivesPost')}
                 </div>
               </div>
             </div>
 
             {/* ── Hard resource limits section ── */}
             <div>
-              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Resource limits</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{t('ak.resourceLimits')}</div>
               <div style={{ display: 'grid', gap: 6 }}>
-                <LimitRow label={t('ak.limDeviceLimit')}   value={deviceLimit ? `${deviceLimit} devices` : t('ak.unlimited')} />
-                <LimitRow label="Max concurrent networks"  value={meta?.connectionLimit ? String(meta.connectionLimit) : t('ak.unlimited')} />
+                <LimitRow label={t('ak.limDeviceLimit')}   value={deviceLimit ? deviceCount(deviceLimit) : t('ak.unlimited')} />
+                <LimitRow label={t('ak.limMaxConcurrentNetworks')} value={meta?.connectionLimit ? String(meta.connectionLimit) : t('ak.unlimited')} />
                 <LimitRow label={t('ak.limTraffic')}       value={limitGB ? `${limitGB} GB` : t('ak.unlimited')} />
-                <LimitRow label={t('ak.limExpiry')}        value={meta?.expiresAt ? new Date(meta.expiresAt).toLocaleDateString() : 'Never'} />
+                <LimitRow label={t('ak.limExpiry')}        value={meta?.expiresAt ? new Date(meta.expiresAt).toLocaleDateString() : t('ak.expiryNever')} />
               </div>
             </div>
           </div>
@@ -692,7 +723,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
             <Card style={{ marginBottom: 10 }}>
               <CardLabel>{t('ak.protocolsLabel')}</CardLabel>
               <div style={{ fontSize: 9.5, color: 'var(--text-faint)', marginBottom: 8, lineHeight: 1.4 }}>
-                Selecting a preset does <strong style={{ color: 'var(--text-dim)' }}>not</strong> create extra keys — this is still <strong style={{ color: 'var(--accent)' }}>one access key</strong>. All chosen protocols are bundled inside its single subscription URL.
+                {t('ak.presetNotePre')} <strong style={{ color: 'var(--text-dim)' }}>{t('ak.presetNoteNot')}</strong> {t('ak.presetNoteMid')} <strong style={{ color: 'var(--accent)' }}>{t('ak.presetNoteOne')}</strong>. {t('ak.presetNoteBundled')}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 9 }}>
                 {PROTO_PRESETS.map(p => {
@@ -703,11 +734,11 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                       border: `1px solid ${on ? 'var(--accent-glow)' : 'var(--border)'}`,
                       background: on ? 'var(--accent-dim)' : 'var(--surface-hover)',
                       color: on ? '#00d4ff' : 'var(--text-dim)',
-                    }}>{p.label}</button>
+                    }}>{t(p.labelKey)}</button>
                   );
                 })}
                 <span style={{ alignSelf: 'center', fontSize: 9, color: 'var(--text-faint)' }}>
-                  {activePreset ? '' : 'Custom'}
+                  {activePreset ? '' : t('ak.presetCustom')}
                 </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 5, marginBottom: 10 }}>
@@ -733,7 +764,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                 background: dirty && protos.length > 0 ? 'var(--accent)' : 'var(--surface-hover)',
                 color: dirty && protos.length > 0 ? 'var(--bg)' : 'var(--text-faint)',
               }}>
-                {protoSaving ? t('ak.saving') : protoSaved && !dirty ? `✓ ${t('ak.saving').replace('…','')}` : dirty ? t('ak.saveProtocols') : t('ak.noChanges')}
+                {protoSaving ? t('ak.saving') : protoSaved && !dirty ? `✓ ${t('ak.saved')}` : dirty ? t('ak.saveProtocols') : t('ak.noChanges')}
               </button>
             </Card>
 
@@ -743,7 +774,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
                 <span style={{ fontSize: 8.5, fontWeight: 700, color: 'var(--green)', background: 'var(--green-dim)', padding: '2px 7px', borderRadius: 4, letterSpacing: 0.4 }}>{t('ak.autoUpdates')}</span>
               </div>
               <div style={{ fontSize: 9, color: 'var(--text-faint)', marginBottom: 8, lineHeight: 1.4 }}>
-                One URL that delivers all protocols and refreshes automatically.
+                {t('ak.subOneUrl')}
               </div>
               {subUrl && (
                 <div style={{ fontSize: 9, fontFamily: 'monospace', color: 'var(--text-dim)', background: 'var(--surface)', borderRadius: 5, padding: '7px 9px', marginBottom: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }} onClick={() => copy(fullSubUrl)} title={fullSubUrl}>{fullSubUrl}</div>
@@ -756,7 +787,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
 
             <CardLabel>{t('ak.directLinks', { n: String(uris.length) })} <span style={{ color: 'var(--text-faint)', fontWeight: 600 }}>{t('ak.manualImport')}</span></CardLabel>
             <div style={{ fontSize: 9, color: 'var(--text-faint)', marginBottom: 8, lineHeight: 1.4 }}>
-              Individual protocol configs inside the subscription. Copy one to import manually.
+              {t('ak.directLinksHint')}
             </div>
             {uris.length === 0
               ? <div style={{ color: 'var(--text-faint)', fontSize: 12 }}>{t('ak.noLinks')}</div>
@@ -779,7 +810,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
 
     {/* ═══ QR Code modal ═══ */}
     {modal === 'qr' && (
-      <ModalWrap title={`QR Code — ${name}`} onClose={() => setModal(null)} width={340}>
+      <ModalWrap title={t('ak.qrTitle', { name })} onClose={() => setModal(null)} width={340}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ display: 'flex', gap: 4, marginBottom: 12, justifyContent: 'center' }}>
             {(['raw','clash','singbox'] as SubFmt[]).map(f => (
@@ -790,15 +821,15 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
           <img
             key={subFmt}
             src={apiUrl(`/api/qr/${encodeURIComponent(stat.email)}?sub=1${subFmt !== 'raw' ? `&format=${subFmt}` : ''}`)}
-            alt="QR Code"
+            alt={t('qr.qrCode')}
             style={{ width: 260, height: 260, borderRadius: 8, imageRendering: 'pixelated' }}
           />
           <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 12 }}>
-            Scan with your VPN client · <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{subFmt === 'singbox' ? 'SingBox' : subFmt === 'clash' ? 'Clash' : 'Raw'}</span>
+            {t('ak.qrScan')} · <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{subFmt === 'singbox' ? 'SingBox' : subFmt === 'clash' ? 'Clash' : 'Raw'}</span>
           </div>
           <div style={{ marginTop: 10, fontSize: 9, fontFamily: 'monospace', color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fullSubUrl}</div>
           <button onClick={() => copy(fullSubUrl)} style={{ marginTop: 10, background: 'var(--accent)', border: 'none', borderRadius: 6, padding: '7px 16px', fontSize: 11, fontWeight: 700, color: 'var(--bg)', cursor: 'pointer', fontFamily: 'inherit' }}>
-            {copied ? `✓ ${t('ak.copied')}` : `⧉ ${t('ak.copy')} URL`}
+            {copied ? `✓ ${t('ak.copied')}` : `⧉ ${t('ak.copyUrl')}`}
           </button>
         </div>
       </ModalWrap>
@@ -807,12 +838,12 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
     {/* ═══ Edit Limits modal ═══ */}
     {modal === 'editlimits' && (
       <ModalWrap title={t('ak.editLimits')} onClose={() => setModal(null)} width={420}>
-        <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>Resource limits</div>
+        <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 }}>{t('ak.resourceLimits')}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 12, marginBottom: 16 }}>
           <Field label={t('ak.limDeviceLimit')} hint={t('ak.limDeviceHint')}>
             <input type="number" min="0" value={limDevices} onChange={e => setLimDevices(e.target.value)} style={fieldSt} />
           </Field>
-          <Field label="Max concurrent networks" hint="0 = unlimited">
+          <Field label={t('ak.limMaxConcurrentNetworks')} hint={t('ak.limDeviceHint')}>
             <input type="number" min="0" value={limConcurrent} onChange={e => setLimConcurrent(e.target.value)} style={fieldSt} />
           </Field>
           <Field label={t('ak.limTraffic')} hint={t('ak.limDeviceHint')}>
@@ -823,8 +854,8 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
           </Field>
         </div>
         <div style={{ padding: '10px 12px', borderRadius: 7, background: 'var(--surface-hover)', border: '1px solid var(--border-subtle)', marginBottom: 4 }}>
-          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Security posture</div>
-          <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 8 }}>Controls how Archie reacts when this key connects from a new location or ISP. Change it in the Limits tab.</div>
+          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{t('ak.posture')}</div>
+          <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 8 }}>{t('ak.postureEditHint')}</div>
           <div style={{ display: 'flex', gap: 5 }}>
             {PRESET_ORDER.map(p => {
               const col = p === 'strict' ? 'var(--red)' : p === 'open' ? 'var(--green)' : 'var(--amber)';
@@ -832,7 +863,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
               return (
                 <button key={p} onClick={() => handleSavePosture(p)} disabled={postureSaving}
                   style={{ flex: 1, padding: '5px 0', borderRadius: 6, border: `1.5px solid ${on ? col : 'var(--border)'}`, background: on ? `${col}1a` : 'var(--surface)', color: on ? col : 'var(--text-dim)', fontSize: 11, fontWeight: 700, cursor: postureSaving ? 'wait' : 'pointer', fontFamily: 'inherit' }}>
-                  {PRESET_META[p].label}
+                  {t(POSTURE_LABEL_KEY[p])}
                 </button>
               );
             })}
@@ -854,7 +885,7 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
 
     {/* ═══ Devices modal ═══ */}
     {modal === 'devices' && (
-      <ModalWrap title={`Devices — ${name}`} onClose={() => setModal(null)} width={520}>
+      <ModalWrap title={t('ak.devicesTitle', { name })} onClose={() => setModal(null)} width={520}>
         <DevicesContent stat={stat} onAction={async (ip, action) => { await handleDeviceAction(ip, action); }} t={t} />
       </ModalWrap>
     )}
@@ -962,7 +993,7 @@ function Split({ up, down, total }: { up: number; down: number; total: number })
   );
 }
 
-function TrafficTab({ stat, allStats, t }: { stat: UserStat; allStats: UserStat[]; t: (k: string, v?: Record<string,string>) => string }) {
+function TrafficTab({ stat, allStats, t }: { stat: UserStat; allStats: UserStat[]; t: TFn }) {
   const [period, setPeriod]       = useState<1 | 7 | 30>(30);
   const [rows, setRows]           = useState<DailyRow[]>([]);
   const [loadingRows, setLoading] = useState(false);
@@ -1002,7 +1033,7 @@ function TrafficTab({ stat, allStats, t }: { stat: UserStat; allStats: UserStat[
   const chartMax  = Math.max(...chartRows.map(r => r.upload + r.download), 1);
 
 
-  const periodLabels: Record<number, string> = { 1: 'Today', 7: '7d', 30: '30d' };
+  const periodLabels: Record<number, string> = { 1: t('ak.periodToday'), 7: `7${t('time.d')}`, 30: `30${t('time.d')}` };
 
   return (
     <div>
@@ -1039,7 +1070,7 @@ function TrafficTab({ stat, allStats, t }: { stat: UserStat; allStats: UserStat[
             )}
             <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 10 }}>
               {limitGB && period === 30
-                ? <>{pct}% of {limitGB} GB limit</>
+                ? <>{t('ak.pctOfLimit', { pct: String(pct), limit: String(limitGB) })}</>
                 : <><span style={{ fontWeight: 800, color: 'rgba(220,232,245,0.85)' }}>{t('ak.unlimited')}</span></>
               }
             </div>
@@ -1065,8 +1096,8 @@ function TrafficTab({ stat, allStats, t }: { stat: UserStat; allStats: UserStat[
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8, color: 'rgba(180,195,215,0.25)' }}>
                   <span>{chartRows[0]?.day.slice(5)}</span>
                   <span style={{ display: 'flex', gap: 8 }}>
-                    <span style={{ color: '#4e9eff' }}>↑ up</span>
-                    <span style={{ color: 'var(--green)' }}>↓ down</span>
+                    <span style={{ color: '#4e9eff' }}>↑ {t('ak.trafficUp')}</span>
+                    <span style={{ color: 'var(--green)' }}>↓ {t('ak.trafficDown')}</span>
                   </span>
                   <span>{chartRows[chartRows.length - 1]?.day.slice(5)}</span>
                 </div>
@@ -1187,7 +1218,7 @@ const fieldSt: React.CSSProperties = {
 function DevicesContent({ stat, onAction, t }: {
   stat: UserStat;
   onAction: (ip: string, action: 'approve' | 'reject' | 'clear') => Promise<void>;
-  t: (k: string, v?: Record<string,string>) => string;
+  t: TFn;
 }) {
   const [acting, setActing] = useState<string | null>(null);
   const act = async (ip: string, action: 'approve' | 'reject' | 'clear') => {
@@ -1253,6 +1284,7 @@ function DeviceRow({ ip, flag, city, isp, status, mobile, connectedAt, duplicate
   onApprove?: () => void; onReject?: () => void; onRemove?: () => void; acting?: boolean | null;
   tMobile: string; tWifi: string; tApprove: string; tReject: string; tClear: string; tRestore: string;
 }) {
+  const { t } = useI18n();
   const [sg, sc]: [string, string] = status === 'approved' ? ['var(--green-dim)', 'var(--green)'] : status === 'pending' ? ['var(--amber-dim)', 'var(--amber)'] : ['var(--red-dim)', 'var(--red)'];
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 7, background: 'var(--surface-hover)', marginBottom: 5, opacity: acting ? 0.6 : 1 }}>
@@ -1264,14 +1296,14 @@ function DeviceRow({ ip, flag, city, isp, status, mobile, connectedAt, duplicate
             {mobile ? tMobile : tWifi}
           </span>
           {duplicate && (
-            <span style={{ padding: '0 5px', borderRadius: 3, fontSize: 8, fontWeight: 700, lineHeight: '13px', background: 'var(--amber-dim)', color: 'var(--amber)' }} title="Same ISP as another device">DUP</span>
+            <span style={{ padding: '0 5px', borderRadius: 3, fontSize: 8, fontWeight: 700, lineHeight: '13px', background: 'var(--amber-dim)', color: 'var(--amber)' }} title={t('ak.devDupTitle')}>{t('ak.devDup')}</span>
           )}
         </div>
         <div style={{ fontSize: 9, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {city} · {isp}{connectedAt ? ` · ${fmtLastSeen(connectedAt)}` : ''}
+          {city} · {isp}{connectedAt ? ` · ${fmtLastSeen(connectedAt, t)}` : ''}
         </div>
       </div>
-      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 9.5, fontWeight: 700, background: sg, color: sc, flexShrink: 0 }}>{status}</span>
+      <span style={{ padding: '2px 7px', borderRadius: 4, fontSize: 9.5, fontWeight: 700, background: sg, color: sc, flexShrink: 0 }}>{t(DEVICE_STATUS_KEY[status])}</span>
       {status === 'pending' && (
         <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
           <button onClick={onApprove} style={{ padding: '3px 8px', borderRadius: 4, border: 'none', background: 'var(--green-dim)', color: 'var(--green)', fontSize: 10, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{tApprove}</button>

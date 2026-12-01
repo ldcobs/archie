@@ -54,7 +54,7 @@ export function SshThreatTable({ threats, onAction }: { threats: ThreatEntry[]; 
 
   return (
     <Panel>
-      <PanelHeader title={t('threat.sshThreats')} badge={<Badge variant="alert">{threats.length} IPs</Badge>} />
+      <PanelHeader title={t('threat.sshThreats')} badge={<Badge variant="alert">{t(threats.length === 1 ? 'devices.ipCountOne' : 'devices.ipCountMany', { n: String(threats.length) })}</Badge>} />
       <div style={rowStyle}>
         <span style={{ ...colStyle(180), fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1 }}>{t('threat.ip')}</span>
         <span style={{ flex: 1, fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1 }}>{t('threat.locationIsp')}</span>
@@ -104,7 +104,7 @@ export function Fail2banTable({ bans, onAction }: { bans: Fail2banEntry[]; onAct
 
   return (
     <Panel>
-      <PanelHeader title={t('threat.fail2ban')} badge={<Badge variant="alert">{bans.length} IPs</Badge>} />
+      <PanelHeader title={t('threat.fail2ban')} badge={<Badge variant="alert">{t(bans.length === 1 ? 'devices.ipCountOne' : 'devices.ipCountMany', { n: String(bans.length) })}</Badge>} />
       <div style={rowStyle}>
         {[t('threat.ip'), t('threat.locationIsp'), t('threat.offenses'), t('threat.statusNext')].map((h, i) => (
           <span key={h} style={{ ...(i === 0 ? colStyle(180) : i === 1 ? { flex: 1 } : i === 2 ? colStyle(100) : colStyle(140)), fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 1 }}>{h}</span>

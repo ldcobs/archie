@@ -514,7 +514,7 @@ function RecentAttackersTable({
       >
         <div style={labelStyle()}>{t('security.ipAddress')}</div>
         <div style={{ ...labelStyle(), paddingLeft: 12 }}>{t('security.countryCity')}</div>
-        <div style={labelStyle()}>ISP</div>
+        <div style={labelStyle()}>{t('security.isp')}</div>
         <div style={labelStyle()}>{t('security.hits')}</div>
         <div style={{ ...labelStyle(), textAlign: 'right' }}>{t('security.risk')}</div>
         <div style={{ ...labelStyle(), textAlign: 'center' }}>{t('security.status')}</div>
@@ -683,7 +683,7 @@ function SecuritySettingsModal({
   onClose: () => void;
   onSave: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <div
       role="dialog"
@@ -715,50 +715,44 @@ function SecuritySettingsModal({
         <div style={{ padding: '16px 18px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
           <div style={labelStyle('var(--text-bright)')}>{t('security.thresholdSettings')}</div>
           <div style={{ ...mono(12, 700, 'var(--text-dim)'), marginTop: 8, lineHeight: 1.55 }}>
-            {lang === 'ru'
-              ? 'Измените пороги и временные окна для обнаружения, временного бана и повторных нарушений.'
-              : lang === 'es'
-              ? 'Ajusta los umbrales y ventanas de tiempo para detección, bloqueos temporales y revisión de reincidentes.'
-              : lang === 'pt'
-              ? 'Ajuste os limites e janelas de tempo para detecção, bloqueios temporários e revisão de reincidentes.'
-              : 'Adjust the thresholds and time windows for detection, temporary bans, and repeat-offender review.'}
+            {t('sec.thresholdIntro')}
           </div>
         </div>
 
         <div style={{ padding: 18, display: 'grid', gap: 14 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <ThresholdField
-              label={lang === 'ru' ? 'Попытки до срабатывания' : lang === 'es' ? 'Intentos antes de actuar' : lang === 'pt' ? 'Tentativas antes de agir' : 'Attempts before action'}
+              label={t('sec.attemptsBeforeAction')}
               value={values.attemptThreshold}
-              suffix={lang === 'ru' ? 'попыток' : lang === 'es' ? 'intentos' : lang === 'pt' ? 'tentativas' : 'attempts'}
+              suffix={t('settings.unitAttempts')}
               onChange={(value) => onChange('attemptThreshold', value)}
             />
             <ThresholdField
-              label={lang === 'ru' ? 'Окно подсчета' : lang === 'es' ? 'Ventana de intentos' : lang === 'pt' ? 'Janela de tentativas' : 'Attempt window'}
+              label={t('sec.attemptWindow')}
               value={values.attemptWindowMinutes}
-              suffix={lang === 'ru' ? 'мин' : 'minutos'}
+              suffix={t('sec.unitMinutes')}
               onChange={(value) => onChange('attemptWindowMinutes', value)}
             />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <ThresholdField
-              label={lang === 'ru' ? 'Длительность временного бана' : lang === 'es' ? 'Duración del bloqueo temporal' : lang === 'pt' ? 'Duração do bloqueio temporário' : 'Temporary ban duration'}
+              label={t('sec.tempBanDuration')}
               value={values.tempBanDays}
-              suffix={lang === 'ru' ? 'дней' : lang === 'es' ? 'días' : lang === 'pt' ? 'dias' : 'days'}
+              suffix={t('settings.unitDays')}
               onChange={(value) => onChange('tempBanDays', value)}
             />
             <ThresholdField
-              label={lang === 'ru' ? 'Количество временных банов' : lang === 'es' ? 'Bloqueos temporales antes de escalar' : lang === 'pt' ? 'Bloqueios temporários antes de escalar' : 'Temp-ban count before escalation'}
+              label={t('sec.tempBanCount')}
               value={values.tempBanCountBeforeEscalation}
-              suffix={lang === 'ru' ? 'раз' : lang === 'es' ? 'ciclos' : lang === 'pt' ? 'ciclos' : 'cycles'}
+              suffix={t('sec.unitCycles')}
               onChange={(value) => onChange('tempBanCountBeforeEscalation', value)}
             />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <ThresholdField
-              label={lang === 'ru' ? 'Окно повторного нарушения' : lang === 'es' ? 'Ventana de reincidencia' : lang === 'pt' ? 'Janela de reincidência' : 'Repeat-offense window'}
+              label={t('sec.repeatOffenseWindow')}
               value={values.repeatWindowDays}
-              suffix={lang === 'ru' ? 'дней' : lang === 'es' ? 'días' : lang === 'pt' ? 'dias' : 'days'}
+              suffix={t('settings.unitDays')}
               onChange={(value) => onChange('repeatWindowDays', value)}
             />
           </div>
@@ -772,22 +766,17 @@ function SecuritySettingsModal({
             }}
           >
             <div style={{ ...mono(12, 700, 'var(--text-bright)') }}>
-              {lang === 'ru'
-                ? `Сработает при ${values.attemptThreshold || '0'} попытках за ${values.attemptWindowMinutes || '0'} минут, затем временный бан на ${values.tempBanDays || '0'} дней.`
-                : lang === 'es'
-                ? `Activa a los ${values.attemptThreshold || '0'} intentos en ${values.attemptWindowMinutes || '0'} minutos, luego aplica un bloqueo temporal de ${values.tempBanDays || '0'} días.`
-                : lang === 'pt'
-                ? `Dispara a ${values.attemptThreshold || '0'} tentativas em ${values.attemptWindowMinutes || '0'} minutos, depois aplica um bloqueio temporário de ${values.tempBanDays || '0'} dias.`
-                : `Triggers at ${values.attemptThreshold || '0'} attempts in ${values.attemptWindowMinutes || '0'} minutes, then applies a ${values.tempBanDays || '0'}-day temporary ban.`}
+              {t('sec.thresholdSummary', {
+                attempts: values.attemptThreshold || '0',
+                minutes: values.attemptWindowMinutes || '0',
+                days: values.tempBanDays || '0',
+              })}
             </div>
             <div style={{ ...mono(11, 700, 'var(--text-dim)'), marginTop: 8, lineHeight: 1.5 }}>
-              {lang === 'ru'
-                ? `В режиме temp-ban IP переходит на следующий этап после ${values.tempBanCountBeforeEscalation || '0'} временных банов в пределах ${values.repeatWindowDays || '0'} дней. В режиме permanent-deny эскалация происходит сразу после достижения порога.`
-                : lang === 'es'
-                ? `En modo temp-ban, la IP pasa a la siguiente etapa tras ${values.tempBanCountBeforeEscalation || '0'} bloqueos temporales en ${values.repeatWindowDays || '0'} días. En modo permanent-deny, la escalada ocurre inmediatamente al alcanzar el umbral.`
-                : lang === 'pt'
-                ? `No modo temp-ban, o IP avança para a próxima etapa após ${values.tempBanCountBeforeEscalation || '0'} bloqueios temporários em ${values.repeatWindowDays || '0'} dias. No modo permanent-deny, a escalada ocorre imediatamente ao atingir o limiar.`
-                : `In temp-ban mode, the IP moves to the next stage after ${values.tempBanCountBeforeEscalation || '0'} temporary bans within ${values.repeatWindowDays || '0'} days. In permanent-deny mode, escalation happens immediately after the threshold is reached.`}
+              {t('sec.thresholdEscalationNote', {
+                count: values.tempBanCountBeforeEscalation || '0',
+                days: values.repeatWindowDays || '0',
+              })}
             </div>
           </div>
         </div>
@@ -830,7 +819,7 @@ function SecuritySettingsModal({
 }
 
 function SecurityShell() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const [policyMode, setPolicyMode] = useState<PolicyMode>('temp-ban');
   const [showAllAttackers, setShowAllAttackers] = useState(false);
   const [showThresholdSettings, setShowThresholdSettings] = useState(false);
@@ -941,14 +930,22 @@ function SecurityShell() {
   const tempSweep = Math.max(0, Math.min(100, tempPct));
   const tempBansMuted = effectivePolicyMode === 'permanent-deny' && reviewTempBans === 0;
   const tempBanSubtitle = tempBansMuted
-    ? (lang === 'ru' ? 'Отключено в режиме permanent deny' : lang === 'es' ? 'Deshabilitado en modo permanent deny' : lang === 'pt' ? 'Desabilitado no modo permanent deny' : 'Disabled in permanent-deny mode')
+    ? t('sec.disabledInPermanentDeny')
     : t('security.refresh30s');
+  // Day, minute and count values as strings, ready for the text placeholders.
+  const thresholdText = {
+    attempts: String(effectiveThresholds.attemptThreshold),
+    minutes: String(effectiveThresholds.attemptWindowMinutes),
+    banDays: String(effectiveThresholds.tempBanDays),
+    banCount: String(effectiveThresholds.tempBanCountBeforeEscalation),
+    repeatDays: String(effectiveThresholds.repeatWindowDays),
+  };
   const countryBreakdown = useMemo(() => {
     const total = sshThreats.reduce((sum, row) => sum + row.count, 0);
     const byCountry = new Map<string, { cc: string; flag: string; label: string; attacks: number }>();
     for (const row of sshThreats) {
       const key = row.cc || row.country || 'other';
-      const label = row.country || 'Unknown';
+      const label = row.country || t('threat.unknown');
       const existing = byCountry.get(key) ?? { cc: row.cc || '', flag: row.flag || '', label, attacks: 0 };
       existing.attacks += row.count;
       byCountry.set(key, existing);
@@ -965,10 +962,10 @@ function SecurityShell() {
     }));
     const otherAttacks = sorted.slice(5).reduce((sum, row) => sum + row.attacks, 0);
     const rows = otherAttacks > 0
-      ? [...topFive, { rank: 0, flag: '', label: lang === 'ru' ? 'Прочие' : lang === 'es' ? 'Otros' : lang === 'pt' ? 'Outros' : 'Other', attacks: otherAttacks, percent: total > 0 ? Math.round((otherAttacks / total) * 100) : 0, tone: 'rgba(189,204,226,0.72)', cc: '' }]
+      ? [...topFive, { rank: 0, flag: '', label: t('security.other'), attacks: otherAttacks, percent: total > 0 ? Math.round((otherAttacks / total) * 100) : 0, tone: 'rgba(189,204,226,0.72)', cc: '' }]
       : topFive;
     return { rows, total };
-  }, [lang, sshThreats]);
+  }, [sshThreats, t]);
   const mapMarkers = useMemo(
     () => spreadMapMarkers(
       countryBreakdown.rows
@@ -988,7 +985,7 @@ function SecurityShell() {
       const risk = reputationScore > 0
         ? reputationScore
         : Math.min(100, Math.max(25, volumeScore + enforcementBias));
-      const countryCity = [row.city, row.country].filter(Boolean).join(', ') || row.country || 'Unknown';
+      const countryCity = [row.city, row.country].filter(Boolean).join(', ') || row.country || t('threat.unknown');
       const nextAction =
         status === 'permanent' ? t('security.permanentlyBlocked')
         : status === 'temp' ? t('security.tempBan')
@@ -998,7 +995,7 @@ function SecurityShell() {
         flag: row.flag || '🌐',
         ip: row.ip,
         countryCity,
-        isp: row.isp || 'Unknown',
+        isp: row.isp || t('threat.unknown'),
         attempts: row.count,
         risk,
         status,
@@ -1015,11 +1012,7 @@ function SecurityShell() {
     ? recentAttackers.slice(0, RECENT_ATTACKERS_VISIBLE_ROWS)
     : recentAttackers;
 
-  const noteText =
-    lang === 'ru' ? 'Примечание: Все пороги и политики полностью настраиваются. Изменения применяются в реальном времени.'
-    : lang === 'es' ? 'Nota: Todos los umbrales y políticas son configurables. Los cambios se aplican en tiempo real.'
-    : lang === 'pt' ? 'Nota: Todos os limites e políticas são configuráveis. As alterações são aplicadas em tempo real.'
-    : 'Note: All thresholds and policies are fully configurable. Changes are applied in real-time.';
+  const noteText = t('sec.note');
 
   return (
     <div style={{ padding: '22px 26px' }}>
@@ -1030,24 +1023,6 @@ function SecurityShell() {
           </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ display: 'flex', border: '1px solid var(--border-subtle)', borderRadius: 7, overflow: 'hidden' }}>
-                {(['en', 'ru', 'es', 'pt'] as const).map((choice) => (
-                  <button
-                    key={choice}
-                    onClick={() => setLang(choice)}
-                    style={{
-                      border: 'none',
-                      background: lang === choice ? '#09d6ff' : 'transparent',
-                      padding: '7px 10px',
-                      cursor: 'pointer',
-                      ...mono(11, 800, lang === choice ? '#000' : 'var(--text-dim)'),
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {choice}
-                  </button>
-                ))}
-              </div>
               <a
                 href={apiUrl('/devices')}
                 style={{
@@ -1088,7 +1063,7 @@ function SecurityShell() {
             <SmallStatCard title={t('security.activeTempBans')} value={String(reviewTempBans)} subtitle={tempBanSubtitle} accent="#ffbb43" border="rgba(255,173,56,0.7)" icon={<StatShieldIcon color="#f19a2f" />} muted={tempBansMuted} />
             <SmallStatCard title={t('security.permanentDenies')} value={String(reviewPermanentDenies)} subtitle={t('security.neverExpires')} accent="#ff625a" border="rgba(255,84,84,0.68)" icon={<StatShieldIcon color="#ff5f59" danger />} />
             <SmallStatCard title={t('security.repeatOffenders')} value="9" subtitle={t('security.last30d')} accent="#b47dff" border="rgba(145,88,255,0.56)" icon={<UsersIcon color="#9d69ff" />} />
-            <SmallStatCard title={t('security.thresholdProfile')} value={`${effectiveThresholds.attemptThreshold} / ${effectiveThresholds.attemptWindowMinutes} min`} subtitle={lang === 'ru' ? `Повтор в течение ${effectiveThresholds.repeatWindowDays} дней` : lang === 'es' ? `Repite en ${effectiveThresholds.repeatWindowDays} días` : lang === 'pt' ? `Repete em ${effectiveThresholds.repeatWindowDays} dias` : `Repeat within ${effectiveThresholds.repeatWindowDays} days`} accent="#22d2ff" border="rgba(27,178,255,0.64)" icon={<SlidersIcon color="#17b9ff" />} />
+            <SmallStatCard title={t('security.thresholdProfile')} value={t('sec.attemptsPerWindow', { attempts: thresholdText.attempts, minutes: thresholdText.minutes })} subtitle={t('sec.repeatWithin', { days: thresholdText.repeatDays })} accent="#22d2ff" border="rgba(27,178,255,0.64)" icon={<SlidersIcon color="#17b9ff" />} />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '0.85fr 2.15fr', gap: 12, marginTop: 12 }}>
@@ -1118,20 +1093,20 @@ function SecurityShell() {
                       gap: 8,
                       alignItems: 'center',
                       padding: '7px 0',
-                      borderBottom: row.label === 'Other' ? '1px solid var(--border-subtle)' : '1px solid rgba(255,255,255,0.035)',
+                      borderBottom: row.rank === 0 ? '1px solid var(--border-subtle)' : '1px solid rgba(255,255,255,0.035)',
                     }}
                   >
                     <div style={{ ...mono(12, 700, row.rank === 0 ? 'var(--text-dim)' : 'var(--text-bright)') }}>{row.rank || ''}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       {row.flag ? <span style={{ fontSize: 14 }}>{row.flag}</span> : null}
-                      <span style={{ ...mono(12, 700, row.label === 'Other' ? 'var(--text-dim)' : 'var(--text-bright)'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.label}</span>
+                      <span style={{ ...mono(12, 700, row.rank === 0 ? 'var(--text-dim)' : 'var(--text-bright)'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.label}</span>
                     </div>
                     <div style={{ ...mono(12, 800, row.tone), textAlign: 'right' }}>{row.attacks}</div>
                     <div style={{ ...mono(12, 700, 'var(--text-dim)'), textAlign: 'right' }}>{row.percent}%</div>
                   </div>
                 ))}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, paddingTop: 9 }}>
-                  <div style={{ ...mono(12, 700, 'var(--text-dim)') }}>Total</div>
+                  <div style={{ ...mono(12, 700, 'var(--text-dim)') }}>{t('user.total')}</div>
                   <div style={{ ...mono(12, 800, 'var(--text-bright)') }}>{countryBreakdown.total.toLocaleString()}</div>
                 </div>
               </div>
@@ -1153,11 +1128,11 @@ function SecurityShell() {
                       ...mono(11, 700, 'var(--text-dim)'),
                     }}
                   >
-                    {lang === 'ru' ? `Все (${recentAttackers.length})` : lang === 'es' ? `Ver todos (${recentAttackers.length})` : lang === 'pt' ? `Ver todos (${recentAttackers.length})` : `View all (${recentAttackers.length})`}
+                    {t('sec.viewAllCount', { count: String(recentAttackers.length) })}
                   </button>
                 ) : (
                   <div style={{ ...mono(11, 700, 'var(--text-faint)') }}>
-                    {lang === 'ru' ? `Показано: ${visibleRecentAttackers.length}` : lang === 'es' ? `Mostrando ${visibleRecentAttackers.length}` : lang === 'pt' ? `Mostrando ${visibleRecentAttackers.length}` : `Showing ${visibleRecentAttackers.length}`}
+                    {t('sec.showingCount', { count: String(visibleRecentAttackers.length) })}
                   </div>
                 )}
               </div>
@@ -1173,7 +1148,7 @@ function SecurityShell() {
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                   <div style={labelStyle('var(--text-bright)')}>{t('security.protectionMode')}</div>
                   <div style={{ ...mono(11, 700, 'var(--text-faint)'), textTransform: 'uppercase', letterSpacing: 1.6 }}>
-                    {lang === 'ru' ? '— выберите строгость защиты' : lang === 'es' ? '— elija el nivel de protección' : lang === 'pt' ? '— escolha o nível de proteção' : '— choose how strict you want to be'}
+                    — {t('security.chooseStrictness')}
                   </div>
                 </div>
               </div>
@@ -1205,10 +1180,10 @@ function SecurityShell() {
                       </div>
                       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
                         <div style={{ ...mono(12, 700, effectivePolicyMode === 'temp-ban' ? 'var(--text-bright)' : 'var(--text-dim)'), lineHeight: 1.55 }}>
-                          {lang === 'ru' ? `Блокирует на ${effectiveThresholds.tempBanDays} дней после ${effectiveThresholds.attemptThreshold} попыток за ${effectiveThresholds.attemptWindowMinutes} минут.` : lang === 'es' ? `Bloquea por ${effectiveThresholds.tempBanDays} días tras ${effectiveThresholds.attemptThreshold} intentos en ${effectiveThresholds.attemptWindowMinutes} minutos.` : lang === 'pt' ? `Bloqueia por ${effectiveThresholds.tempBanDays} dias após ${effectiveThresholds.attemptThreshold} tentativas em ${effectiveThresholds.attemptWindowMinutes} minutos.` : `Blocks for ${effectiveThresholds.tempBanDays} days after ${effectiveThresholds.attemptThreshold} attempts in ${effectiveThresholds.attemptWindowMinutes} minutes.`}
+                          {t('sec.tempModeBody', { days: thresholdText.banDays, attempts: thresholdText.attempts, minutes: thresholdText.minutes })}
                         </div>
                         <div style={{ ...mono(12, 700, 'var(--text-dim)'), lineHeight: 1.55 }}>
-                          {lang === 'ru' ? `Эскалация после ${effectiveThresholds.tempBanCountBeforeEscalation} банов за ${effectiveThresholds.repeatWindowDays} дней.` : lang === 'es' ? `Escala tras ${effectiveThresholds.tempBanCountBeforeEscalation} bloqueos en ${effectiveThresholds.repeatWindowDays} días.` : lang === 'pt' ? `Escala após ${effectiveThresholds.tempBanCountBeforeEscalation} bloqueios em ${effectiveThresholds.repeatWindowDays} dias.` : `Escalates after ${effectiveThresholds.tempBanCountBeforeEscalation} bans in ${effectiveThresholds.repeatWindowDays} days.`}
+                          {t('sec.tempModeEscalates', { count: thresholdText.banCount, days: thresholdText.repeatDays })}
                         </div>
                       </div>
                     </div>
@@ -1241,7 +1216,7 @@ function SecurityShell() {
                       </div>
                       <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
                         <div style={{ ...mono(12, 700, effectivePolicyMode === 'permanent-deny' ? 'var(--text-bright)' : 'var(--text-dim)'), lineHeight: 1.55 }}>
-                          {lang === 'ru' ? `Блокирует навсегда после ${effectiveThresholds.attemptThreshold} попыток за ${effectiveThresholds.attemptWindowMinutes} минут.` : lang === 'es' ? `Bloquea permanentemente tras ${effectiveThresholds.attemptThreshold} intentos en ${effectiveThresholds.attemptWindowMinutes} minutos.` : lang === 'pt' ? `Bloqueia permanentemente após ${effectiveThresholds.attemptThreshold} tentativas em ${effectiveThresholds.attemptWindowMinutes} minutos.` : `Blocks permanently after ${effectiveThresholds.attemptThreshold} attempts in ${effectiveThresholds.attemptWindowMinutes} minutes.`}
+                          {t('sec.permModeBody', { attempts: thresholdText.attempts, minutes: thresholdText.minutes })}
                         </div>
                       </div>
                     </div>
@@ -1281,7 +1256,7 @@ function SecurityShell() {
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                     <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ffb233', marginTop: 7, flexShrink: 0 }} />
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <span style={{ ...mono(13, 700, 'var(--text-bright)') }}>{lang === 'ru' ? `Временные (${effectiveThresholds.tempBanDays} дней)` : lang === 'es' ? `Temporales (${effectiveThresholds.tempBanDays} días)` : lang === 'pt' ? `Temporários (${effectiveThresholds.tempBanDays} dias)` : `Temporary (${effectiveThresholds.tempBanDays}-day)`}</span>
+                      <span style={{ ...mono(13, 700, 'var(--text-bright)') }}>{t('sec.temporaryDays', { days: thresholdText.banDays })}</span>
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                         <span style={{ ...mono(14, 800, 'var(--text-bright)') }}>{reviewTempBans}</span>
                         <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>({tempPct}%)</span>
@@ -1309,7 +1284,7 @@ function SecurityShell() {
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
                   <div style={labelStyle('var(--text-bright)')}>{t('security.escalationRule')}</div>
                   <div style={{ ...mono(11, 700, 'var(--text-faint)'), textTransform: 'uppercase', letterSpacing: 1.5 }}>
-                    {lang === 'ru' ? `— если пойман снова в течение ${effectiveThresholds.repeatWindowDays} дней` : lang === 'es' ? `— si vuelve a ser detectado en ${effectiveThresholds.repeatWindowDays} días` : lang === 'pt' ? `— se detectado novamente em ${effectiveThresholds.repeatWindowDays} dias` : `— if caught again within ${effectiveThresholds.repeatWindowDays} days`}
+                    — {t('security.ifCaughtAgainWithin', { days: thresholdText.repeatDays })}
                   </div>
                 </div>
               </div>
@@ -1332,10 +1307,10 @@ function SecurityShell() {
                     background: 'var(--surface-hover)', textAlign: 'center',
                   }}>
                     <div style={{ ...mono(11, 800, 'var(--text-bright)'), textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
-                      {lang === 'ru' ? 'Если пойман снова' : lang === 'es' ? 'Si vuelve a atacar' : lang === 'pt' ? 'Se atacar novamente' : 'If Caught Again'}
+                      {t('sec.ifCaughtAgain')}
                     </div>
                     <div style={{ ...mono(11, 700, 'var(--text-dim)'), whiteSpace: 'nowrap' }}>
-                      {lang === 'ru' ? `(в течение ${effectiveThresholds.repeatWindowDays} дней)` : lang === 'es' ? `(en ${effectiveThresholds.repeatWindowDays} días)` : lang === 'pt' ? `(em ${effectiveThresholds.repeatWindowDays} dias)` : `(within ${effectiveThresholds.repeatWindowDays} days)`}
+                      {t('sec.withinDays', { days: thresholdText.repeatDays })}
                     </div>
                   </div>
                 </div>
@@ -1357,10 +1332,10 @@ function SecurityShell() {
                   <div style={{ height: 4, borderRadius: 8, margin: '-12px -14px 8px', background: 'linear-gradient(90deg, rgba(58,211,255,0.22), rgba(102,207,255,0.14))' }} />
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <TargetIcon color="#76c8ff" size={28} />
-                    <div style={{ ...mono(13, 800, '#76c8ff'), textTransform: 'uppercase' }}>{lang === 'ru' ? '1 Обнаружение' : lang === 'es' ? '1 Detección' : lang === 'pt' ? '1 Detecção' : '1 Detection'}</div>
+                    <div style={{ ...mono(13, 800, '#76c8ff'), textTransform: 'uppercase' }}>1 {t('security.stepDetection')}</div>
                   </div>
                   <div style={{ ...mono(12, 700, 'var(--text-dim)'), lineHeight: 1.55 }}>
-                    {lang === 'ru' ? 'Подозрительная активность SSH обнаружена и попытки подсчитаны.' : lang === 'es' ? 'Actividad SSH sospechosa detectada y los intentos contados.' : lang === 'pt' ? 'Atividade SSH suspeita detectada e as tentativas contadas.' : 'Suspicious activity detected and attempts counted'}
+                    {t('sec.detectionBody')}
                   </div>
                 </div>
 
@@ -1386,14 +1361,14 @@ function SecurityShell() {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <PersonSimpleIcon color="#ffb94b" size={28} />
-                    <div style={{ ...mono(13, 800, '#ffb94b'), textTransform: 'uppercase' }}>{lang === 'ru' ? `2 Врем. бан (${effectiveThresholds.tempBanDays} дней)` : lang === 'es' ? `2 Bloqueo temp. (${effectiveThresholds.tempBanDays} días)` : lang === 'pt' ? `2 Bloqueio temp. (${effectiveThresholds.tempBanDays} dias)` : `2 Temp Ban (${effectiveThresholds.tempBanDays} Days)`}</div>
+                    <div style={{ ...mono(13, 800, '#ffb94b'), textTransform: 'uppercase' }}>2 {t('sec.stepTempBanShort', { days: thresholdText.banDays })}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                     <ShieldIcon color="#ffb94b" size={28} />
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <div style={{ ...mono(11, 700, 'var(--text-dim)') }}>{lang === 'ru' ? 'Порог срабатывания' : lang === 'es' ? 'Activado en' : lang === 'pt' ? 'Ativado em' : 'Triggered at'}</div>
-                      <div style={{ ...mono(12, 700, 'var(--text-bright)') }}>{effectiveThresholds.attemptThreshold} {lang === 'ru' ? 'попыток' : lang === 'es' ? 'intentos' : lang === 'pt' ? 'tentativas' : 'attempts'} / {effectiveThresholds.attemptWindowMinutes} min</div>
-                      <div style={{ ...mono(12, 700, 'var(--text-bright)') }}>{lang === 'ru' ? `Автобан на ${effectiveThresholds.tempBanDays} дней` : lang === 'es' ? `Bloqueo auto. por ${effectiveThresholds.tempBanDays} días` : lang === 'pt' ? `Bloqueio auto. por ${effectiveThresholds.tempBanDays} dias` : `Auto-ban for ${effectiveThresholds.tempBanDays} days`}</div>
+                      <div style={{ ...mono(11, 700, 'var(--text-dim)') }}>{t('sec.triggeredAt')}</div>
+                      <div style={{ ...mono(12, 700, 'var(--text-bright)') }}>{t('sec.attemptsPerMin', { attempts: thresholdText.attempts, minutes: thresholdText.minutes })}</div>
+                      <div style={{ ...mono(12, 700, 'var(--text-bright)') }}>{t('sec.autoBanDays', { days: thresholdText.banDays })}</div>
                     </div>
                   </div>
                 </div>
@@ -1428,9 +1403,9 @@ function SecurityShell() {
                   <div style={{ flex: 1 }}>
                     <div style={{ ...mono(13, 800, '#ff625a'), textTransform: 'uppercase', marginBottom: 8 }}>{t('security.permanentDeny')}</div>
                     <div style={{ ...mono(12, 700, 'var(--text-dim)'), lineHeight: 1.55 }}>
-                      {lang === 'ru' ? 'IP добавлен в постоянный deny-лист.' : lang === 'es' ? 'IP agregado a la lista de denegación permanente.' : lang === 'pt' ? 'IP adicionado à lista de negação permanente.' : 'IP added to permanent deny list.'}
+                      {t('sec.permDenyBody')}
                     </div>
-                    <div style={{ ...mono(12, 700, 'var(--text-dim)'), lineHeight: 1.55, marginTop: 3 }}>{lang === 'ru' ? 'Не истекает.' : lang === 'es' ? 'Nunca expira.' : lang === 'pt' ? 'Nunca expira.' : 'Never expires.'}</div>
+                    <div style={{ ...mono(12, 700, 'var(--text-dim)'), lineHeight: 1.55, marginTop: 3 }}>{t('sec.neverExpires')}</div>
                   </div>
                 </div>
 
@@ -1455,7 +1430,7 @@ function SecurityShell() {
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', whiteSpace: 'nowrap' }}>
                         <span style={{ ...mono(13, 800, 'var(--text-bright)') }}>{effectiveThresholds.attemptThreshold}</span>
-                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{lang === 'ru' ? `за ${effectiveThresholds.attemptWindowMinutes} мин` : lang === 'es' ? `por ${effectiveThresholds.attemptWindowMinutes} minutos` : lang === 'pt' ? `por ${effectiveThresholds.attemptWindowMinutes} minutos` : `per ${effectiveThresholds.attemptWindowMinutes} minutes`}</span>
+                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{t('sec.perMinutes', { minutes: thresholdText.minutes })}</span>
                       </div>
                     </div>
 
@@ -1469,7 +1444,7 @@ function SecurityShell() {
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', whiteSpace: 'nowrap' }}>
                         <span style={{ ...mono(13, 800, 'var(--text-bright)') }}>{effectiveThresholds.repeatWindowDays}</span>
-                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{lang === 'ru' ? 'дней' : lang === 'es' ? 'días' : lang === 'pt' ? 'dias' : 'days'}</span>
+                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{t('settings.unitDays')}</span>
                       </div>
                     </div>
 
@@ -1482,7 +1457,7 @@ function SecurityShell() {
                         <div style={{ ...mono(13, 700, 'var(--text-bright)'), minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('security.escalation')}</div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', whiteSpace: 'nowrap' }}>
-                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{effectivePolicyMode === 'permanent-deny' ? (lang === 'ru' ? 'Сразу' : lang === 'es' ? 'Inmediatamente' : lang === 'pt' ? 'Imediatamente' : 'Immediately') : (lang === 'ru' ? `Review после ${effectiveThresholds.tempBanCountBeforeEscalation}` : lang === 'es' ? `Revisión tras ${effectiveThresholds.tempBanCountBeforeEscalation}` : lang === 'pt' ? `Revisão após ${effectiveThresholds.tempBanCountBeforeEscalation}` : `Review after ${effectiveThresholds.tempBanCountBeforeEscalation}`)}</span>
+                        <span style={{ ...mono(13, 700, 'var(--text-dim)') }}>{effectivePolicyMode === 'permanent-deny' ? t('sec.immediately') : t('sec.reviewAfter', { count: thresholdText.banCount })}</span>
                       </div>
                     </div>
                   </div>
@@ -1541,7 +1516,7 @@ function SecurityShell() {
               <div>
                 <div style={labelStyle('var(--text-bright)')}>{t('security.recentAttackers')}</div>
                 <div style={{ ...mono(11, 700, 'var(--text-faint)'), marginTop: 6 }}>
-                  {lang === 'ru' ? `Показано все ${recentAttackers.length}` : lang === 'es' ? `Mostrando todos (${recentAttackers.length})` : lang === 'pt' ? `Mostrando todos (${recentAttackers.length})` : `Showing all ${recentAttackers.length}`}
+                  {t('sec.showingAll', { count: String(recentAttackers.length) })}
                 </div>
               </div>
               <button

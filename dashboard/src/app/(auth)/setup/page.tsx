@@ -4,6 +4,8 @@ import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiUrl } from '@/lib/api-path';
+import { useI18n } from '@/lib/i18n';
+import { LanguageSelect } from '@/components/LanguageSelect';
 
 const inputStyle: React.CSSProperties = {
   width: '100%', background: '#0a0f18',
@@ -16,6 +18,7 @@ function PasswordField({ value, onChange, autoComplete, label }: {
   value: string; onChange: (v: string) => void;
   autoComplete: string; label: string;
 }) {
+  const { t } = useI18n();
   const [show, setShow] = useState(false);
   return (
     <>
@@ -31,7 +34,7 @@ function PasswordField({ value, onChange, autoComplete, label }: {
         <button
           type="button"
           onClick={() => setShow(s => !s)}
-          aria-label={show ? 'Hide password' : 'Show password'}
+          aria-label={show ? t('login.hidePassword') : t('login.showPassword')}
           style={{
             position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
             background: 'none', border: 'none', cursor: 'pointer',
@@ -51,6 +54,7 @@ function PasswordField({ value, onChange, autoComplete, label }: {
 
 export default function SetupPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -71,7 +75,7 @@ export default function SetupPage() {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (password !== confirm) { setError('Passwords do not match'); return; }
+    if (password !== confirm) { setError(t('setup.mismatch')); return; }
     setSubmitting(true);
     setError(null);
     try {
@@ -81,7 +85,7 @@ export default function SetupPage() {
         body: JSON.stringify({ username, displayName: username, password }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(body.error ?? 'Setup failed'); return; }
+      if (!res.ok) { setError(body.error ?? t('setup.failed')); return; }
       window.location.replace((process.env.NEXT_PUBLIC_BASE_PATH ?? '/v3') + '/');
     } catch (err) {
       setError(String(err));
@@ -101,9 +105,12 @@ export default function SetupPage() {
             style={{ width: '100%', height: 'auto', display: 'block', objectFit: 'contain' }}
           />
         </div>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2.4, textTransform: 'uppercase', color: '#00d4ff', marginBottom: 10 }}>Initial Access Setup</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2.4, textTransform: 'uppercase', color: '#00d4ff' }}>{t('setup.heading')}</div>
+          <LanguageSelect style={{ background: '#0a0f18', color: '#eef3f8', border: '1px solid rgba(74,108,149,0.3)' }} />
+        </div>
         <div style={{ fontSize: 13, lineHeight: 1.6, color: 'rgba(214,225,239,0.78)', marginBottom: 18 }}>
-          Create the first owner account. Once done, setup closes and all access goes through sign-in.
+          {t('setup.intro')}
         </div>
 
         {error && (
@@ -112,14 +119,14 @@ export default function SetupPage() {
           </div>
         )}
 
-        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>Username</label>
+        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>{t('login.username')}</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" style={inputStyle} />
 
-        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete="new-password" />
-        <PasswordField label="Confirm password" value={confirm} onChange={setConfirm} autoComplete="new-password" />
+        <PasswordField label={t('login.password')} value={password} onChange={setPassword} autoComplete="new-password" />
+        <PasswordField label={t('setup.confirmPassword')} value={confirm} onChange={setConfirm} autoComplete="new-password" />
 
         <button type="submit" disabled={submitting} style={{ width: '100%', border: 'none', borderRadius: 8, padding: '11px 14px', background: submitting ? 'rgba(0,212,255,0.45)' : '#00d4ff', color: '#041019', fontSize: 13, fontWeight: 800, cursor: submitting ? 'wait' : 'pointer' }}>
-          {submitting ? 'Creating owner…' : 'Create owner account'}
+          {submitting ? t('setup.creating') : t('setup.create')}
         </button>
       </form>
     </div>

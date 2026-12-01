@@ -672,6 +672,7 @@ def wg_peer_enable(name):
 
 HEALTH_POLL_S = 0.5
 HEALTH_TIMEOUT_S = 10  # how long to wait for xray to come back
+HEALTH_STABLE_S = 2    # how long the new process must stay up to count as healthy
 
 def _xray_test(path):
     """Run `xray run -test` on a config path. Returns (ok, stdout+stderr)."""
@@ -717,6 +718,29 @@ def _find_xray_pid() -> int | None:
 def _xray_active() -> bool:
     """Return True if the Xray process is running. Uses /proc — no systemctl needed."""
     return _find_xray_pid() is not None
+
+def _wait_xray_healthy(old_pid) -> bool:
+    """Wait for Xray to be running again after it was told to stop.
+
+    Healthy means a process other than the one just stopped is running and
+    stays up for HEALTH_STABLE_S. The stopped process can still be visible for
+    a moment, and a process that cannot load its config exits right after it
+    starts, so "some Xray process exists" is not enough.
+    """
+    seen_pid = None
+    seen_at = 0.0
+    deadline = time.time() + HEALTH_TIMEOUT_S
+    while time.time() < deadline:
+        pid = _find_xray_pid()
+        if pid and pid != old_pid:
+            if pid != seen_pid:
+                seen_pid, seen_at = pid, time.time()
+            elif time.time() - seen_at >= HEALTH_STABLE_S:
+                return True
+        else:
+            seen_pid = None
+        time.sleep(HEALTH_POLL_S)
+    return False
 
 def test_config():
     """Test the CURRENT live config. No mutation. Returns dict."""
@@ -765,13 +789,7 @@ def safe_restart():
         restart_err = "Xray process not found — cannot restart"
 
     # 4. health poll
-    healthy = False
-    deadline = time.time() + HEALTH_TIMEOUT_S
-    while time.time() < deadline:
-        if _xray_active():
-            healthy = True
-            break
-        time.sleep(HEALTH_POLL_S)
+    healthy = _wait_xray_healthy(old_pid)
 
     if healthy:
         _audit("restart_ok", {"backup": backup})
@@ -807,6 +825,14 @@ def write_cfg(cfg):
     try:
         tmp.write(new_json)
         tmp.close()
+        # The temp file is created owner-only. Xray may run as another user,
+        # so the new file must keep the mode and owner of the one it replaces.
+        st = os.stat(XRAY_CFG)
+        os.chmod(tmp.name, st.st_mode & 0o7777)
+        try:
+            os.chown(tmp.name, st.st_uid, st.st_gid)
+        except OSError:
+            pass
         shutil.copy2(XRAY_CFG, XRAY_CFG + ".bak")
         os.rename(tmp.name, XRAY_CFG)
     except Exception:
@@ -843,13 +869,7 @@ def _test_and_apply_cfg(new_cfg: dict, audit_action: str) -> dict:
         try: os.kill(old_pid, _sig.SIGTERM)
         except (ProcessLookupError, PermissionError): pass
 
-    healthy = False
-    deadline = time.time() + HEALTH_TIMEOUT_S
-    while time.time() < deadline:
-        if _xray_active():
-            healthy = True
-            break
-        time.sleep(HEALTH_POLL_S)
+    healthy = _wait_xray_healthy(old_pid)
 
     if healthy:
         _audit(f"{audit_action}_ok", {"backup": backup})
@@ -869,7 +889,55 @@ def gateway_list() -> dict:
     live = {o.get("tag") for o in cfg.get("outbounds", [])}
     for gw in data.get("gateways", []):
         gw["xray_active"] = gw["tag"] in live
+        gw["has_auth_pass"] = bool(gw.pop("auth_pass", ""))
     return data
+
+
+_GW_FIXED_TAGS = ("api", "block", "direct")
+
+
+def _clean_key_list(value):
+    """The "users" field of a gateway request: None when absent, else a list of key IDs."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 500:
+        raise ValueError("users must be a list of key IDs")
+    out = []
+    for v in value:
+        v = str(v).strip() if isinstance(v, str) else ""
+        if not v or len(v) > 128:
+            raise ValueError("users must be a list of key IDs")
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def _set_gateway_keys(cfg: dict, assignments: dict, tag: str, emails: list) -> bool:
+    """Make exactly these keys use gateway `tag`, in cfg and in the assignments map.
+
+    A key uses one gateway at a time, so a key listed here leaves any other
+    gateway. Returns True when a routing rule changed (Xray then needs a restart).
+    """
+    want = set(emails)
+    rules = cfg.setdefault("routing", {}).setdefault("rules", [])
+
+    def gw_rule(r):
+        return r.get("type") == "field" and r.get("user") and r.get("outboundTag") not in _GW_FIXED_TAGS
+
+    here = {u for r in rules if gw_rule(r) and r.get("outboundTag") == tag for u in r["user"]}
+    elsewhere = {u for r in rules if gw_rule(r) and r.get("outboundTag") != tag for u in r["user"]}
+    changed = here != want or bool(want & elsewhere)
+    if changed:
+        touched = here | want
+        rules[:] = [r for r in rules if not (gw_rule(r) and set(r["user"]) & touched)]
+        for email in sorted(want, reverse=True):
+            rules.insert(0, {"type": "field", "user": [email], "outboundTag": tag})
+
+    for email in [u for u, t in assignments.items() if t == tag and u not in want]:
+        del assignments[email]
+    for email in want:
+        assignments[email] = tag
+    return changed
 
 
 def gateway_add(gw_data: dict) -> dict:
@@ -883,26 +951,103 @@ def gateway_add(gw_data: dict) -> dict:
         if any(g["tag"] == tag for g in data.get("gateways", [])):
             return {"ok": False, "error": f"Gateway '{tag}' already exists"}
         try:
+            keys = _clean_key_list(gw_data.get("users"))
             outbound = build_xray_outbound(gw_data)
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+        assignments = dict(data.get("user_assignments", {}))
         with _cfg_lock:
             cfg = read_cfg()
             cfg.setdefault("outbounds", []).append(outbound)
+            if keys:
+                _set_gateway_keys(cfg, assignments, tag, keys)
             result = _test_and_apply_cfg(cfg, "gw_add")
 
         if not result.get("ok"):
             return result
 
+        data["user_assignments"] = assignments
         data.setdefault("gateways", []).append({
-            **{k: v for k, v in gw_data.items() if k != "auth_pass"},
+            **{k: v for k, v in gw_data.items() if k not in ("auth_pass", "users")},
             "tag": tag,
             "auth_pass": gw_data.get("auth_pass", ""),  # kept in gateways.json, never sent to dashboard
             "created_at": datetime.datetime.utcnow().isoformat() + "Z",
         })
         save_gateways(data)
-        _audit("gateway_add", {"tag": tag})
+        _audit("gateway_add", {"tag": tag, "users": keys or []})
+        result["gateway"] = tag
+        return result
+
+
+def gateway_update(tag: str, gw_data: dict) -> dict:
+    """Change a gateway's settings. The ID (tag) stays the same.
+
+    Xray is restarted only when something it uses changes (protocol, address,
+    port, sign-in, the keys that use the gateway). A new name or flag is saved
+    without a restart. The stored password is kept unless a new one is sent or
+    "clear_auth_pass" is true. "users", when sent, is the full list of keys
+    that use this gateway; all changes go in with a single restart.
+    """
+    from vpn_extensions_v3 import load_gateways, save_gateways, build_xray_outbound
+
+    with _gw_lock:
+        data = load_gateways()
+        cur = next((g for g in data.get("gateways", []) if g.get("tag") == tag), None)
+        if cur is None:
+            return {"ok": False, "error": f"Gateway '{tag}' not found"}
+
+        new = dict(cur)
+        for key in ("name", "flag", "protocol", "address", "auth_user", "ss_method"):
+            if key in gw_data and gw_data[key] is not None:
+                new[key] = str(gw_data[key]).strip()
+        if "port" in gw_data:
+            try:
+                new["port"] = int(gw_data["port"])
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "port must be a number"}
+        if gw_data.get("auth_pass"):
+            new["auth_pass"] = str(gw_data["auth_pass"])
+        elif gw_data.get("clear_auth_pass"):
+            new["auth_pass"] = ""
+
+        if not new.get("address"):
+            return {"ok": False, "error": "address is required"}
+        if not 1 <= int(new.get("port") or 0) <= 65535:
+            return {"ok": False, "error": "port must be between 1 and 65535"}
+        try:
+            keys = _clean_key_list(gw_data.get("users"))
+            outbound = build_xray_outbound(new)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+        result = {"ok": True, "restarted": False}
+        assignments = dict(data.get("user_assignments", {}))
+        with _cfg_lock:
+            cfg = read_cfg()
+            changed = False
+            outs = cfg.setdefault("outbounds", [])
+            idx = next((i for i, o in enumerate(outs) if o.get("tag") == tag), None)
+            if idx is None or outs[idx] != outbound:
+                if idx is None:
+                    outs.append(outbound)
+                else:
+                    outs[idx] = outbound
+                changed = True
+            if keys is not None and _set_gateway_keys(cfg, assignments, tag, keys):
+                changed = True
+            if changed:
+                result = _test_and_apply_cfg(cfg, "gw_update")
+
+        if not result.get("ok"):
+            return result
+
+        new.pop("users", None)
+        data["user_assignments"] = assignments
+        new["updated_at"] = datetime.datetime.utcnow().isoformat() + "Z"
+        data["gateways"] = [new if g.get("tag") == tag else g for g in data.get("gateways", [])]
+        save_gateways(data)
+        _audit("gateway_update", {"tag": tag, "restarted": bool(result.get("restarted"))})
         result["gateway"] = tag
         return result
 
@@ -981,6 +1126,88 @@ def gateway_unassign(email: str) -> dict:
         save_gateways(data)
         _audit("gateway_unassign", {"user": email})
         return result
+
+
+# Runs in a separate Python process (in the host network when available), so it
+# can reach addresses that only the host can, such as a WireGuard peer.
+_GATEWAY_PROBE = r"""
+import json, socket, struct, sys, time
+a = json.load(sys.stdin)
+out = {"reachable": False, "internet": None, "ms": None, "error": ""}
+t0 = time.time()
+try:
+    s = socket.create_connection((a["address"], a["port"]), timeout=a["timeout"])
+    s.settimeout(a["timeout"])
+    out["reachable"] = True
+    out["ms"] = int((time.time() - t0) * 1000)
+    if a["protocol"] == "socks5" and a.get("target_host"):
+        def need(n):
+            b = b""
+            while len(b) < n:
+                c = s.recv(n - len(b))
+                if not c:
+                    raise OSError("gateway closed the connection")
+                b += c
+            return b
+        user = a.get("auth_user") or ""
+        s.sendall(b"\x05\x02\x00\x02" if user else b"\x05\x01\x00")
+        ver, method = need(2)
+        if ver != 5:
+            raise OSError("not a SOCKS5 service")
+        if method == 2:
+            u, p = user.encode(), (a.get("auth_pass") or "").encode()
+            s.sendall(b"\x01" + bytes([len(u)]) + u + bytes([len(p)]) + p)
+            if need(2)[1] != 0:
+                raise OSError("gateway refused the user name or password")
+        elif method != 0:
+            raise OSError("gateway needs a sign-in method that is not set here")
+        h = a["target_host"].encode()
+        s.sendall(b"\x05\x01\x00\x03" + bytes([len(h)]) + h + struct.pack("!H", a["target_port"]))
+        rep = need(4)
+        out["internet"] = rep[1] == 0
+        if rep[1] != 0:
+            out["error"] = "gateway answered but could not open an outside connection (code %d)" % rep[1]
+        out["ms"] = int((time.time() - t0) * 1000)
+    s.close()
+except Exception as e:
+    out["error"] = out["error"] or str(e) or e.__class__.__name__
+print(json.dumps(out))
+"""
+
+
+def gateway_test(tag: str) -> dict:
+    """Check that a gateway answers and, for SOCKS5, that it can reach outside.
+
+    The outside check asks the gateway to open a connection back to this
+    server's own public address, so no third-party service is contacted.
+    """
+    from vpn_extensions_v3 import load_gateways
+    gw = next((g for g in load_gateways().get("gateways", []) if g.get("tag") == tag), None)
+    if not gw:
+        return {"ok": False, "error": f"Gateway '{tag}' not found"}
+    args = {
+        "address": gw.get("address", ""), "port": int(gw.get("port", 0) or 0),
+        "protocol": gw.get("protocol", "socks5"),
+        "auth_user": gw.get("auth_user", ""), "auth_pass": gw.get("auth_pass", ""),
+        "target_host": SERVER_DOMAIN or SERVER_IP, "target_port": SERVER_PORT,
+        "timeout": 6,
+    }
+    cmd = [sys.executable, "-c", _GATEWAY_PROBE]
+    if os.path.exists("/proc/1/ns/net") and _shutil.which("nsenter"):
+        host_cmd = ["nsenter", "--net=/proc/1/ns/net", "--"] + cmd
+    else:
+        host_cmd = None
+    out = None
+    for c in ([host_cmd] if host_cmd else []) + [cmd]:
+        try:
+            proc = subprocess.run(c, input=json.dumps(args), capture_output=True, text=True, timeout=20)
+            out = json.loads(proc.stdout.strip().splitlines()[-1])
+            break
+        except Exception:
+            continue
+    if out is None:
+        return {"ok": False, "error": "Could not run the connection test"}
+    return {"ok": True, "tag": tag, "checked_at": datetime.datetime.utcnow().isoformat() + "Z", **out}
 
 
 def add_user(email):
@@ -1228,17 +1455,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "Unknown device action"})
 
         elif path == "/vpn-api/gateways":
-            try:
-                body = json.loads(self.rfile.read(content_length))
-            except Exception:
+            if not isinstance(body, dict):
                 self._json(400, {"error": "Invalid JSON"}); return
             self._json(200, gateway_add(body))
 
+        elif path.startswith("/vpn-api/gateways/") and path.endswith("/update"):
+            tag = path[len("/vpn-api/gateways/"):-len("/update")]
+            if not isinstance(body, dict):
+                self._json(400, {"error": "Invalid JSON"}); return
+            self._json(200, gateway_update(tag, body))
+
+        elif path.startswith("/vpn-api/gateways/") and path.endswith("/test"):
+            tag = path[len("/vpn-api/gateways/"):-len("/test")]
+            self._json(200, gateway_test(tag))
+
         elif path.startswith("/vpn-api/gateways/") and path.endswith("/assign"):
             tag = path[len("/vpn-api/gateways/"):-len("/assign")]
-            try:
-                body = json.loads(self.rfile.read(content_length))
-            except Exception:
+            if not isinstance(body, dict):
                 self._json(400, {"error": "Invalid JSON"}); return
             email = body.get("email", "").strip()
             if not email:
@@ -1247,9 +1480,7 @@ class Handler(BaseHTTPRequestHandler):
 
         elif path.startswith("/vpn-api/gateways/") and path.endswith("/unassign"):
             tag = path[len("/vpn-api/gateways/"):-len("/unassign")]
-            try:
-                body = json.loads(self.rfile.read(content_length))
-            except Exception:
+            if not isinstance(body, dict):
                 self._json(400, {"error": "Invalid JSON"}); return
             email = body.get("email", "").strip()
             if not email:

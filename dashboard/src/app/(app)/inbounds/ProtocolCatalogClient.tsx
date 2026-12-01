@@ -24,7 +24,7 @@ type InboundsApiPayload = {
 const PRESETS = [
   {
     id: 'standard',
-    label: { en: 'Standard', ru: 'Standard', es: 'Standard', pt: 'Standard' },
+    label: { en: 'Standard', ru: 'Стандартный', es: 'Estándar', pt: 'Padrão' },
     desc: {
       en: 'Fastest default. Best for modern clients on normal networks.',
       ru: 'Самый быстрый базовый набор. Лучше всего для современных клиентов в обычных сетях.',
@@ -35,7 +35,7 @@ const PRESETS = [
   },
   {
     id: 'compatible',
-    label: { en: 'Compatible', ru: 'Compatible', es: 'Compatible', pt: 'Compatível' },
+    label: { en: 'Compatible', ru: 'Совместимый', es: 'Compatible', pt: 'Compatível' },
     desc: {
       en: 'Adds fallback options for mixed or older client apps.',
       ru: 'Добавляет запасные варианты для смешанных или более старых клиентских приложений.',
@@ -46,7 +46,7 @@ const PRESETS = [
   },
   {
     id: 'universal',
-    label: { en: 'Universal', ru: 'Universal', es: 'Universal', pt: 'Universal' },
+    label: { en: 'Universal', ru: 'Универсальный', es: 'Universal', pt: 'Universal' },
     desc: {
       en: 'Broadest coverage across client apps and network conditions.',
       ru: 'Максимально широкий охват по клиентам и условиям сети.',
@@ -57,7 +57,7 @@ const PRESETS = [
   },
   {
     id: 'performance',
-    label: { en: 'Performance', ru: 'Performance', es: 'Rendimiento', pt: 'Desempenho' },
+    label: { en: 'Performance', ru: 'Быстрый', es: 'Rendimiento', pt: 'Desempenho' },
     desc: {
       en: 'Optimized for speed and low latency on strong networks.',
       ru: 'Оптимизирован для скорости и низкой задержки в хороших сетях.',
@@ -68,7 +68,7 @@ const PRESETS = [
   },
   {
     id: 'cdn-safe',
-    label: { en: 'CDN Safe', ru: 'CDN Safe', es: 'CDN Safe', pt: 'CDN Safe' },
+    label: { en: 'CDN Safe', ru: 'Через CDN', es: 'Apto para CDN', pt: 'Seguro para CDN' },
     desc: {
       en: 'Best for restrictive networks and CDN-routed traffic.',
       ru: 'Лучше всего подходит для ограниченных сетей и трафика через CDN.',
@@ -79,7 +79,7 @@ const PRESETS = [
   },
   {
     id: 'legacy',
-    label: { en: 'Legacy', ru: 'Legacy', es: 'Legacy', pt: 'Legacy' },
+    label: { en: 'Legacy', ru: 'Устаревший', es: 'Antiguo', pt: 'Legado' },
     desc: {
       en: 'For older apps and maximum backward compatibility.',
       ru: 'Для старых приложений и максимальной обратной совместимости.',
@@ -90,7 +90,7 @@ const PRESETS = [
   },
   {
     id: 'custom',
-    label: { en: 'Custom', ru: 'Custom', es: 'Custom', pt: 'Custom' },
+    label: { en: 'Custom', ru: 'Свой набор', es: 'Personalizado', pt: 'Personalizado' },
     desc: {
       en: 'Manually select protocols for a one-off bundle.',
       ru: 'Выберите протоколы вручную для своего набора.',
@@ -298,9 +298,18 @@ function text(lang: Lang) {
     selectHint: r ? 'Выберите протоколы для генерируемого ключа' : es ? 'Selecciona los protocolos para incluir en la clave generada' : pt ? 'Selecione os protocolos para incluir na chave gerada' : 'Select protocols to include in the generated key',
     live: r ? 'Активен' : es ? 'Activo' : pt ? 'Ativo' : 'Live',
     off: r ? 'Выкл' : es ? 'Apagado' : pt ? 'Desligado' : 'Off',
-    client: r ? 'клиент' : 'client',
-    clients: r ? 'клиентов' : 'clientes',
-    docs: r ? 'Документация ↗' : 'Docs ↗',
+    client: r ? 'клиент' : es || pt ? 'cliente' : 'client',
+    clients: r ? 'клиентов' : es || pt ? 'clientes' : 'clients',
+    docs: r ? 'Документация ↗' : es ? 'Documentación ↗' : pt ? 'Documentação ↗' : 'Docs ↗',
+    docsTitle: (name: string) => r ? `Документация ${name}` : es ? `Documentación de ${name}` : pt ? `Documentação de ${name}` : `${name} docs`,
+    showDetail: r ? '▼ подробности' : es ? '▼ detalles' : pt ? '▼ detalhes' : '▼ details',
+    hideDetail: r ? '▲ скрыть' : es ? '▲ ocultar' : pt ? '▲ ocultar' : '▲ hide',
+    createFailed: r ? 'Не удалось' : es ? 'Falló' : pt ? 'Falhou' : 'Failed',
+    saveFailed: r ? 'Не удалось сохранить' : es ? 'No se pudo guardar' : pt ? 'Falha ao salvar' : 'Save failed',
+    deleteFailed: r ? 'Не удалось удалить' : es ? 'No se pudo eliminar' : pt ? 'Falha ao excluir' : 'Delete failed',
+    inboundCreated: r ? 'Inbound создан.' : es ? 'Entrada creada.' : pt ? 'Entrada criada.' : 'Inbound created.',
+    inboundUpdated: r ? 'Inbound обновлён.' : es ? 'Entrada actualizada.' : pt ? 'Entrada atualizada.' : 'Inbound updated.',
+    inboundDeleted: r ? 'Inbound удалён.' : es ? 'Entrada eliminada.' : pt ? 'Entrada excluída.' : 'Inbound deleted.',
     separateService: r ? 'Отдельный сервис' : es ? 'Servicio independiente' : pt ? 'Serviço independente' : 'Separate Service',
     addToKey: r ? 'Добавить в ключ' : es ? 'Agregar a la clave' : pt ? 'Adicionar à chave' : 'Add to key',
     removeFromKey: r ? 'Убрать из ключа' : es ? 'Quitar de la clave' : pt ? 'Remover da chave' : 'Remove from key',
@@ -317,7 +326,7 @@ function text(lang: Lang) {
     create: r ? 'Создать…' : es ? 'Creando…' : pt ? 'Criando…' : 'Creating…',
     generate: r ? '＋ Сгенерировать ключ' : es ? '＋ Generar clave' : pt ? '＋ Gerar chave' : '＋ Generate Key',
     presets: r ? 'Пресеты' : es ? 'Preajustes' : pt ? 'Presets' : 'Presets',
-    presetsHint: r ? 'Готовые наборы для типичных сценариев. Custom оставляет выбор полностью за вами.' : es ? 'Conjuntos curados para casos de uso comunes. Custom deja la mezcla de protocolos completamente a tu criterio.' : pt ? 'Conjuntos curados para casos de uso comuns. Custom deixa a mistura de protocolos totalmente a seu critério.' : 'Curated bundles for common use cases. Custom leaves the protocol mix entirely up to you.',
+    presetsHint: r ? 'Готовые наборы для типичных сценариев. «Свой набор» оставляет выбор полностью за вами.' : es ? 'Conjuntos curados para casos de uso comunes. «Personalizado» deja la mezcla de protocolos completamente a tu criterio.' : pt ? 'Conjuntos curados para casos de uso comuns. “Personalizado” deixa a mistura de protocolos totalmente a seu critério.' : 'Curated bundles for common use cases. Custom leaves the protocol mix entirely up to you.',
     mgmt: r ? 'Управление входами' : es ? 'Gestión de entradas' : pt ? 'Gestão de entradas' : 'Inbound Management',
     mgmtHint: r ? 'Локальный CRUD для inbound-конфига Xray. Изменения ставятся в очередь на перезапуск.' : es ? 'CRUD local para el config de inbound de Xray. Los cambios programan un reinicio.' : pt ? 'CRUD local para o config de inbound do Xray. As alterações agendam um reinício.' : 'Local-first CRUD for Xray inbound config. Saves queue a restart request.',
     mgmtShow: r ? 'Показать' : es ? 'Mostrar' : pt ? 'Mostrar' : 'Show',
@@ -415,32 +424,6 @@ function writeQuickField(o: InboundDraft, f: QuickField, v: string): void {
   }
 }
 
-function LangToggle({ lang, setLang }: { lang: Lang; setLang: (lang: Lang) => void }) {
-  return (
-    <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
-      {(['en', 'ru', 'es', 'pt'] as const).map(choice => (
-        <button
-          key={choice}
-          onClick={() => setLang(choice)}
-          style={{
-            background: lang === choice ? 'var(--accent)' : 'transparent',
-            color: lang === choice ? 'var(--bg)' : 'var(--text-dim)',
-            border: 'none',
-            padding: '5px 9px',
-            fontFamily: 'inherit',
-            fontSize: 10,
-            fontWeight: 700,
-            cursor: 'pointer',
-            textTransform: 'uppercase',
-          }}
-        >
-          {choice.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export default function ProtocolCatalogClient({
   status,
   groups,
@@ -456,7 +439,7 @@ export default function ProtocolCatalogClient({
   configPath: string;
   configWritable: boolean;
 }) {
-  const { lang, setLang } = useI18n();
+  const { lang, t } = useI18n();
   const copy = text(lang);
   const liveCount = status.filter(s => s.live).length;
   const totalClients = status.reduce((sum, s) => sum + s.clientCount, 0);
@@ -587,7 +570,7 @@ export default function ProtocolCatalogClient({
         body: JSON.stringify({ email, displayName: display || email, group: chosenGroup, protocols }),
       });
       const d = await r.json();
-      if (!r.ok) setResult({ ok: false, text: d.error ?? 'Failed' });
+      if (!r.ok) setResult({ ok: false, text: d.error ?? copy.createFailed });
       else {
         setResult({ ok: true, text: copy.keyCreated(d.email) });
         setEmail('');
@@ -624,9 +607,9 @@ export default function ProtocolCatalogClient({
       });
       const payload = await res.json();
       if (!res.ok) {
-        setInboundMessage({ ok: false, text: payload.error ?? 'Save failed' });
+        setInboundMessage({ ok: false, text: payload.error ?? copy.saveFailed });
       } else {
-        setInboundMessage({ ok: true, text: editor.mode === 'create' ? 'Inbound created.' : 'Inbound updated.' });
+        setInboundMessage({ ok: true, text: editor.mode === 'create' ? copy.inboundCreated : copy.inboundUpdated });
         await mutateInbounds();
         if (editor.mode === 'create') {
           setEditor(null);
@@ -647,9 +630,9 @@ export default function ProtocolCatalogClient({
       const res = await fetch(apiUrl(`/api/inbounds/${inbound.index}`), { method: 'DELETE' });
       const payload = await res.json();
       if (!res.ok) {
-        setInboundMessage({ ok: false, text: payload.error ?? 'Delete failed' });
+        setInboundMessage({ ok: false, text: payload.error ?? copy.deleteFailed });
       } else {
-        setInboundMessage({ ok: true, text: 'Inbound deleted.' });
+        setInboundMessage({ ok: true, text: copy.inboundDeleted });
         await mutateInbounds();
         if (editor?.mode === 'edit' && editor.inbound?.index === inbound.index) {
           setEditor(null);
@@ -677,7 +660,6 @@ export default function ProtocolCatalogClient({
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <LangToggle lang={lang} setLang={setLang} />
           <div style={{ fontSize: 10, fontWeight: 700, borderRadius: 6, padding: '4px 10px', color: configReadable ? 'var(--green)' : 'var(--red)', background: configReadable ? 'var(--green-dim)' : 'var(--red-dim)', border: `1px solid ${configReadable ? 'rgba(34,200,100,0.2)' : 'rgba(220,80,80,0.2)'}` }}>
             {configReadable ? copy.configLive : copy.configUnreadable}
           </div>
@@ -698,7 +680,7 @@ export default function ProtocolCatalogClient({
           >
             <span>{actionResult.text}</span>
             {actionResult.detail && (
-              <span style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 10 }}>{detailOpen ? '▲ hide' : '▼ details'}</span>
+              <span style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 10 }}>{detailOpen ? copy.hideDetail : copy.showDetail}</span>
             )}
           </div>
           {actionResult.detail && detailOpen && (
@@ -908,7 +890,7 @@ export default function ProtocolCatalogClient({
                     </div>
                   </div>
                   <div style={{ fontSize: 10, color: c, fontWeight: 700, marginBottom: 2 }}>{entry.transport}</div>
-                  <div style={{ fontSize: 9.5, color: 'var(--text-dim)', marginBottom: 7, lineHeight: 1.32 }}>{entry.desc}</div>
+                  <div style={{ fontSize: 9.5, color: 'var(--text-dim)', marginBottom: 7, lineHeight: 1.32 }}>{t(entry.desc)}</div>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 8 }}>
                     {entry.badges.map(b => (
                       <span key={b} style={{ fontSize: 8.5, fontWeight: 700, padding: '1px 5px', borderRadius: 3, background: `${c}1a`, color: c, letterSpacing: 0.25, lineHeight: 1.45 }}>{b}</span>
@@ -921,7 +903,7 @@ export default function ProtocolCatalogClient({
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
                       <span style={{ fontSize: 10, color: clientCount > 0 ? 'var(--green)' : 'var(--text-faint)', fontWeight: 700 }}>{clientText}</span>
-                      <a href={entry.docsUrl} target="_blank" rel="noreferrer" title={`${entry.name} docs`} onClick={(e) => e.stopPropagation()} style={{ fontSize: 9.5, color: 'var(--text-dim)', textDecoration: 'none', borderBottom: '1px dotted var(--text-faint)' }}>
+                      <a href={entry.docsUrl} target="_blank" rel="noreferrer" title={copy.docsTitle(entry.name)} onClick={(e) => e.stopPropagation()} style={{ fontSize: 9.5, color: 'var(--text-dim)', textDecoration: 'none', borderBottom: '1px dotted var(--text-faint)' }}>
                         {copy.docs}
                       </a>
                     </div>

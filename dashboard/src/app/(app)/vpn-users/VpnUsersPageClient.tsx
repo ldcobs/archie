@@ -29,15 +29,17 @@ function fmtBytes(b: number): string {
   return (b / 1e3).toFixed(0) + ' KB';
 }
 
-function fmtLastSeen(iso: string | null, t: (k: string, v?: Record<string,string>) => string): string {
-  if (!iso) return t('keys.lastSeenNever');
+type TFn = (k: string, v?: Record<string, string>) => string;
+
+function fmtLastSeen(iso: string | null, t: TFn): string {
+  if (!iso) return t('ak.lastSeenNever');
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 2)  return t('time.now');
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return t('keys.nAgo', { n: String(m), unit: t('time.m') });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return t('keys.nAgo', { n: String(h), unit: t('time.h') });
   const d = Math.floor(h / 24);
-  if (d < 7)  return `${d}d ago`;
+  if (d < 7)  return t('keys.nAgo', { n: String(d), unit: t('time.d') });
   return new Date(iso).toLocaleDateString();
 }
 
@@ -62,18 +64,22 @@ function calcRisk(u: UserStat): 'High' | 'Medium' | 'Low' {
 
 // Human-readable explanation of why a key carries its risk level. Shown as the
 // tooltip on the risk badge so operators can tell real sharing from normal roaming.
-function riskReason(u: UserStat): string {
+function riskReason(u: UserStat, t: TFn): string {
   const de = u.deviceEstimate;
   if (de.ispConflict) {
     const isps = de.conflictIsps.length ? ` (${de.conflictIsps.join(', ')})` : '';
-    return `High: active from ${de.conflictIsps.length || 2} ISPs simultaneously${isps} — likely shared. Fix: rotate the key or lower the device limit.`;
+    return t('ak.riskTipHigh', { n: String(de.conflictIsps.length || 2), isps });
   }
   const parts: string[] = [];
-  if ((u.devices?.pending_count ?? 0) > 0) parts.push(`${u.devices?.pending_count} device(s) pending approval`);
-  if (de.sourceIps.length > DAILY_IP_SOFT) parts.push(`${de.sourceIps.length} IPs seen today (roaming, not necessarily shared)`);
-  if (u.new_ips.length > 1) parts.push(`${u.new_ips.length} new IPs`);
-  if (parts.length) return `Medium: ${parts.join('; ')}.`;
-  return 'Low: no concurrency or sharing signals.';
+  if ((u.devices?.pending_count ?? 0) > 0) parts.push(t('ak.riskTipPending', { n: String(u.devices?.pending_count ?? 0) }));
+  if (de.sourceIps.length > DAILY_IP_SOFT) parts.push(t('ak.riskTipIpsToday', { n: String(de.sourceIps.length) }));
+  if (u.new_ips.length > 1) parts.push(t('ak.riskTipNewIps', { n: String(u.new_ips.length) }));
+  if (parts.length) return t('ak.riskTipMedium', { reasons: parts.join('; ') });
+  return t('ak.riskTipLow');
+}
+
+function keyCount(n: number, t: TFn): string {
+  return t(n === 1 ? 'ak.keyCountOne' : 'ak.keyCountMany', { n: String(n) });
 }
 
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
@@ -99,6 +105,10 @@ type TabFilter = 'all' | 'active' | 'disabled' | 'expired';
 const COL = 'minmax(160px,1.8fr) 76px minmax(120px,1.3fr) 92px 96px 116px 64px 34px';
 
 type SortKey = 'name' | 'status' | 'protocols' | 'devices' | 'traffic' | 'lastSeen' | 'risk';
+const SORT_LABEL_KEY: Record<SortKey, string> = {
+  name: 'ak.sortName', status: 'ak.sortStatus', protocols: 'ak.sortProtocols', devices: 'ak.sortDevices',
+  traffic: 'ak.sortTraffic', lastSeen: 'ak.sortLastSeen', risk: 'ak.sortRisk',
+};
 const STATUS_ORDER: Record<string, number> = { Active: 0, Disabled: 1, Expired: 2 };
 const RISK_ORDER: Record<string, number> = { Low: 0, Medium: 1, High: 2 };
 const RISK_SEGS: Record<string, number> = { Low: 1, Medium: 3, High: 5 };
@@ -106,7 +116,7 @@ const RISK_SEGS: Record<string, number> = { Low: 1, Medium: 3, High: 5 };
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function VpnUsersPageClient() {
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const [stats, setStats]         = useState<StatsResponse | null>(null);
   const [search, setSearch]       = useState('');
   const [groupFilter, setGroupFilter] = useState('');
@@ -265,23 +275,18 @@ export default function VpnUsersPageClient() {
               {pageTab === 'keys' && (
                 <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
                   {(['table', 'card'] as const).map(v => (
-                    <button key={v} onClick={() => setViewMode(v)} title={v === 'table' ? 'Table view' : 'Card view'} style={{ border: 'none', background: viewMode === v ? 'var(--accent-dim)' : 'transparent', color: viewMode === v ? 'var(--accent)' : 'var(--text-faint)', padding: '5px 9px', cursor: 'pointer', fontSize: 13, lineHeight: 1 }}>
+                    <button key={v} onClick={() => setViewMode(v)} title={v === 'table' ? t('ak.viewTable') : t('ak.viewCard')} style={{ border: 'none', background: viewMode === v ? 'var(--accent-dim)' : 'transparent', color: viewMode === v ? 'var(--accent)' : 'var(--text-faint)', padding: '5px 9px', cursor: 'pointer', fontSize: 13, lineHeight: 1 }}>
                       {v === 'table' ? '☰' : '⊞'}
                     </button>
                   ))}
                 </div>
               )}
-              <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
-                {(['en', 'ru', 'es', 'pt'] as const).map(c => (
-                  <button key={c} onClick={() => setLang(c)} style={{ border: 'none', background: lang === c ? 'var(--accent)' : 'transparent', color: lang === c ? 'var(--bg)' : 'var(--text-dim)', padding: '5px 10px', cursor: 'pointer', fontFamily: 'ui-monospace,monospace', fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>{c}</button>
-                ))}
-              </div>
               {pageTab === 'groups' ? null : pageTab === 'operators' && isOwner ? (
                 <button
                   onClick={() => { setSelectedAccount(null); setSelected(null); setShowNewAccount(true); }}
                   style={{ background: 'var(--surface)', color: 'var(--text-bright)', border: '1px solid var(--border)', borderRadius: 7, padding: '8px 15px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
                 >
-                  New System User
+                  {t('ak.newSystemUser')}
                 </button>
               ) : (
                 <button
@@ -305,7 +310,7 @@ export default function VpnUsersPageClient() {
                   borderBottom: pageTab === pt ? '2px solid var(--accent)' : '2px solid transparent',
                   marginBottom: -1, textTransform: 'uppercase', letterSpacing: 1,
                 }}>
-                  {pt === 'keys' ? `Access Keys (${totalKeys})` : pt === 'groups' ? `Groups (${groupSummary.length})` : `Operators (${accounts.length})`}
+                  {pt === 'keys' ? t('ak.pageTabKeys', { n: String(totalKeys) }) : pt === 'groups' ? t('ak.pageTabGroups', { n: String(groupSummary.length) }) : t('ak.pageTabOperators', { n: String(accounts.length) })}
                 </button>
               ))}
             </div>
@@ -385,7 +390,7 @@ export default function VpnUsersPageClient() {
             </button>
           )}
           <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-faint)' }}>
-            {filtered.length} keys · {t('ak.sortedBy', { key: sortKey, dir: sortDir === 'asc' ? '↑' : '↓' })}
+            {keyCount(filtered.length, t)} · {t('ak.sortedBy', { key: t(SORT_LABEL_KEY[sortKey]), dir: sortDir === 'asc' ? '↑' : '↓' })}
           </span>
         </div>
 
@@ -454,9 +459,9 @@ export default function VpnUsersPageClient() {
         {pageTab === 'operators' && isOwner && (
           <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
             <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--accent-dim)', border: '1px solid rgba(0,212,255,0.15)', marginBottom: 16 }}>
-              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 4 }}>Local System Access</div>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 4 }}>{t('ak.opsTitle')}</div>
               <div style={{ fontSize: 11, lineHeight: 1.55, color: 'var(--text-dim)' }}>
-                These accounts log into this dashboard. They are separate from VPN keys. Roles: viewer · operator · admin · owner.
+                {t('ak.opsDesc')}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -467,7 +472,7 @@ export default function VpnUsersPageClient() {
                 />
               ))}
               {accounts.length === 0 && (
-                <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No system users yet.</div>
+                <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>{t('ak.opsEmpty')}</div>
               )}
             </div>
           </div>
@@ -477,9 +482,9 @@ export default function VpnUsersPageClient() {
         {pageTab === 'groups' && isOwner && (
           <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
             <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--accent-dim)', border: '1px solid rgba(0,212,255,0.15)', marginBottom: 16 }}>
-              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 4 }}>Key Groups</div>
+              <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 4 }}>{t('ak.groupsTitle')}</div>
               <div style={{ fontSize: 11, lineHeight: 1.55, color: 'var(--text-dim)' }}>
-                Groups bundle access keys (e.g. a family or a customer). Create a group by assigning it when you make a key. Rename a group to update every key in it; delete a group to move its keys back to Ungrouped.
+                {t('ak.groupsDesc')}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -490,7 +495,7 @@ export default function VpnUsersPageClient() {
                 />
               ))}
               {groupSummary.length === 0 && (
-                <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>No groups yet.</div>
+                <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 12 }}>{t('ak.groupsEmpty')}</div>
               )}
             </div>
           </div>
@@ -576,6 +581,7 @@ function KeyRow({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen, 
   fmtLastSeen: (iso: string | null) => string;
   tPending: string; tUnlimited: string;
 }) {
+  const { t } = useI18n();
   const name         = stat.meta?.displayName ?? stat.email;
   const group        = stat.meta?.group ?? 'Ungrouped';
   const gc           = groupColor(group);
@@ -622,7 +628,7 @@ function KeyRow({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen, 
       <div><Chip label={statusLabel(status)} bg={ss.bg} color={ss.color} /></div>
 
       {/* Protocols */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }} title={protocols.length ? protocols.map(protocolName).join(', ') : 'Default · VLESS Reality'}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }} title={protocols.length ? protocols.map(protocolName).join(', ') : t('ak.defaultProto')}>
         {protocols.length === 0 ? (
           <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>—</span>
         ) : (
@@ -633,7 +639,7 @@ function KeyRow({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen, 
               ))}
             </div>
             <span style={{ fontSize: 10, color: 'var(--text-dim)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {protocols.length} proto{protocols.length > 1 ? 's' : ''}
+              {t(protocols.length > 1 ? 'ak.protoCountMany' : 'ak.protoCountOne', { n: String(protocols.length) })}
             </span>
           </>
         )}
@@ -651,7 +657,7 @@ function KeyRow({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen, 
       <div>
         <div style={{ fontSize: 11, color: 'var(--text-bright)', fontWeight: 600 }}>{fmtBytes(trafficBytes)}</div>
         <div style={{ fontSize: 9, color: limitGB ? 'var(--text-faint)' : 'var(--text-dim)', fontWeight: limitGB ? 400 : 600 }}>
-          {limitGB ? `${limitGB} GB limit` : tUnlimited}
+          {limitGB ? t('ak.gbLimit', { n: String(limitGB) }) : tUnlimited}
         </div>
         {limitGB > 0 && (
           <div style={{ height: 3, borderRadius: 2, background: 'var(--border)', marginTop: 3, overflow: 'hidden' }}>
@@ -672,7 +678,7 @@ function KeyRow({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen, 
       </div>
 
       {/* Risk */}
-      <div title={status === 'Active' ? riskReason(stat) : undefined} style={{ cursor: status === 'Active' ? 'help' : undefined }}>
+      <div title={status === 'Active' ? riskReason(stat, t) : undefined} style={{ cursor: status === 'Active' ? 'help' : undefined }}>
         {status === 'Active' ? (
           <>
             <Chip label={riskLabel(risk)} bg={rs.bg} color={rs.color} />
@@ -703,6 +709,7 @@ function KeyCard({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen,
   fmtLastSeen: (iso: string | null) => string;
   tPending: string; tUnlimited: string;
 }) {
+  const { t } = useI18n();
   const name         = stat.meta?.displayName ?? stat.email;
   const group        = stat.meta?.group ?? 'Ungrouped';
   const gc           = groupColor(group);
@@ -745,7 +752,7 @@ function KeyCard({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen,
       {/* Status + Risk */}
       <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
         <Chip label={statusLabel(status)} bg={ss.bg} color={ss.color} />
-        {status === 'Active' && <span title={riskReason(stat)} style={{ cursor: 'help' }}><Chip label={riskLabel(risk)} bg={rs.bg} color={rs.color} /></span>}
+        {status === 'Active' && <span title={riskReason(stat, t)} style={{ cursor: 'help' }}><Chip label={riskLabel(risk)} bg={rs.bg} color={rs.color} /></span>}
       </div>
       {/* Protocols */}
       {protocols.length > 0 && (
@@ -770,7 +777,7 @@ function KeyCard({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen,
       </div>
       {/* Devices + Last seen */}
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-faint)' }}>
-        <span>{approvedCount}/{deviceLimit || '∞'} devices{pendingCount > 0 ? ` · ${pendingCount} ${tPending}` : ''}</span>
+        <span>{t('ak.cardDevices', { n: String(approvedCount), limit: String(deviceLimit || '∞') })}{pendingCount > 0 ? ` · ${pendingCount} ${tPending}` : ''}</span>
         <span>{fmtLastSeen(stat.last_seen)}</span>
       </div>
     </div>
@@ -780,6 +787,7 @@ function KeyCard({ stat, selected, onClick, statusLabel, riskLabel, fmtLastSeen,
 // ── Group row + panel ─────────────────────────────────────────────────────────
 
 function GroupRow({ name, count, active, onClick }: { name: string; count: number; active: boolean; onClick: () => void }) {
+  const { t } = useI18n();
   const gc = groupColor(name);
   return (
     <div onClick={onClick} style={{
@@ -795,12 +803,13 @@ function GroupRow({ name, count, active, onClick }: { name: string; count: numbe
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-bright)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</div>
       </div>
-      <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{count} key{count !== 1 ? 's' : ''}</span>
+      <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{keyCount(count, t)}</span>
     </div>
   );
 }
 
 function GroupPanel({ name, members, onClose, onRefresh }: { name: string; members: UserStat[]; onClose: () => void; onRefresh: () => void }) {
+  const { t } = useI18n();
   const isUngrouped = name === 'Ungrouped';
   const [newName, setNewName] = useState(name);
   const [saving, setSaving] = useState(false);
@@ -813,15 +822,15 @@ function GroupPanel({ name, members, onClose, onRefresh }: { name: string; membe
     if (!next || next === name) return;
     setSaving(true); setError('');
     const r = await fetch(apiUrl('/api/groups'), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oldName: name, newName: next }) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? 'Failed'); setSaving(false); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? t('gateways.failed')); setSaving(false); }
     else onRefresh();
   }
 
   async function del() {
-    if (!confirm(`Delete group "${name}"? Its ${members.length} key(s) will move to Ungrouped.`)) return;
+    if (!confirm(t('ak.groupDeleteConfirm', { name, n: String(members.length) }))) return;
     setDeleting(true); setError('');
     const r = await fetch(apiUrl(`/api/groups?name=${encodeURIComponent(name)}`), { method: 'DELETE' });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? 'Failed'); setDeleting(false); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? t('gateways.failed')); setDeleting(false); }
     else onRefresh();
   }
 
@@ -831,36 +840,36 @@ function GroupPanel({ name, members, onClose, onRefresh }: { name: string; membe
   return (
     <div style={{ padding: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, paddingBottom: 12, borderBottom: '1px solid var(--border-subtle)' }}>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: 'var(--accent)', textTransform: 'uppercase' }}>Group</div>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: 'var(--accent)', textTransform: 'uppercase' }}>{t('keys.fieldGroup')}</div>
         <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: 4 }}>✕</button>
       </div>
       <div style={{ marginBottom: 16, padding: '12px 14px', background: 'var(--accent-dim)', border: '1px solid rgba(0,212,255,0.12)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ width: 14, height: 14, borderRadius: 3, background: gc, flexShrink: 0 }} />
         <div>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{name}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{members.length} key{members.length !== 1 ? 's' : ''}</div>
+          <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{keyCount(members.length, t)}</div>
         </div>
       </div>
       {error && <div style={{ marginBottom: 12, padding: '8px 10px', borderRadius: 6, background: 'var(--red-dim)', color: 'var(--red)', fontSize: 12 }}>{error}</div>}
 
       {isUngrouped ? (
         <div style={{ marginBottom: 16, fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.5 }}>
-          Ungrouped is the catch-all and can&apos;t be renamed or deleted. Assign these keys to a named group from each key&apos;s panel.
+          {t('ak.groupUngroupedNote')}
         </div>
       ) : (
         <>
-          <label style={labelStyle}>Rename group</label>
+          <label style={labelStyle}>{t('ak.groupRename')}</label>
           <input value={newName} onChange={e => setNewName(e.target.value)} style={fieldStyle} />
           <button onClick={save} disabled={saving || !newName.trim() || newName.trim() === name} style={{ width: '100%', marginBottom: 8, background: 'var(--accent)', color: 'var(--bg)', border: 'none', borderRadius: 7, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', opacity: (saving || !newName.trim() || newName.trim() === name) ? 0.5 : 1 }}>
-            {saving ? 'Saving…' : 'Rename (updates all keys)'}
+            {saving ? t('ak.saving') : t('ak.groupRenameBtn')}
           </button>
           <button onClick={del} disabled={deleting} style={{ width: '100%', marginBottom: 16, background: 'var(--red-dim)', color: 'var(--red)', border: '1px solid rgba(255,98,90,0.25)', borderRadius: 7, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-            {deleting ? 'Deleting…' : 'Delete group → keys to Ungrouped'}
+            {deleting ? t('ak.deleting') : t('ak.groupDeleteBtn')}
           </button>
         </>
       )}
 
-      <label style={labelStyle}>Keys in this group</label>
+      <label style={labelStyle}>{t('ak.groupKeys')}</label>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {members.map(u => (
           <div key={u.email} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', borderRadius: 6, background: 'var(--surface-hover)' }}>
@@ -869,7 +878,7 @@ function GroupPanel({ name, members, onClose, onRefresh }: { name: string; membe
             <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>{u.email.split('@')[0]}</span>
           </div>
         ))}
-        {members.length === 0 && <div style={{ padding: '16px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 11 }}>No keys.</div>}
+        {members.length === 0 && <div style={{ padding: '16px 0', textAlign: 'center', color: 'var(--text-faint)', fontSize: 11 }}>{t('ak.groupNoKeys')}</div>}
       </div>
     </div>
   );
@@ -880,6 +889,7 @@ function GroupPanel({ name, members, onClose, onRefresh }: { name: string; membe
 const ROLE_COLOR: Record<AuthRole, string> = { viewer: '#b0ccee', operator: '#4e9eff', admin: '#b57bff', owner: '#ffb347' };
 
 function AccountRow({ account, active, onClick }: { account: Omit<AuthUserRecord, 'passwordHash' | 'passwordSalt'>; active: boolean; onClick: () => void }) {
+  const { t } = useI18n();
   const rc = ROLE_COLOR[account.role as AuthRole] ?? '#b0ccee';
   return (
     <div onClick={onClick} style={{
@@ -901,7 +911,7 @@ function AccountRow({ account, active, onClick }: { account: Omit<AuthUserRecord
       <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, color: rc, background: `${rc}18`, border: `1px solid ${rc}33`, borderRadius: 3, padding: '2px 6px', textTransform: 'uppercase' }}>
         {account.role}
       </span>
-      {account.disabled && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--red)', background: 'var(--red-dim)', padding: '2px 5px', borderRadius: 3 }}>DISABLED</span>}
+      {account.disabled && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--red)', background: 'var(--red-dim)', padding: '2px 5px', borderRadius: 3 }}>{t('ak.accountDisabled')}</span>}
     </div>
   );
 }
@@ -909,6 +919,7 @@ function AccountRow({ account, active, onClick }: { account: Omit<AuthUserRecord
 // ── Account detail panel ──────────────────────────────────────────────────────
 
 function AccountPanel({ account, onClose, onRefresh }: { account: Omit<AuthUserRecord, 'passwordHash' | 'passwordSalt'>; onClose: () => void; onRefresh: () => void }) {
+  const { t } = useI18n();
   const [role, setRole] = useState<AuthRole>(account.role as AuthRole);
   const [displayName, setDisplayName] = useState(account.displayName);
   const [newPassword, setNewPassword] = useState('');
@@ -921,16 +932,16 @@ function AccountPanel({ account, onClose, onRefresh }: { account: Omit<AuthUserR
     const body: Record<string, unknown> = { role, displayName };
     if (newPassword) body.password = newPassword;
     const r = await fetch(apiUrl(`/api/auth/accounts/${account.id}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? 'Failed'); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? t('gateways.failed')); }
     else onRefresh();
     setSaving(false);
   }
 
   async function del() {
-    if (!confirm(`Delete account @${account.username}?`)) return;
+    if (!confirm(t('ak.accountDeleteConfirm', { user: account.username }))) return;
     setDeleting(true);
     const r = await fetch(apiUrl(`/api/auth/accounts/${account.id}`), { method: 'DELETE' });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? 'Failed'); setDeleting(false); }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); setError(d.error ?? t('gateways.failed')); setDeleting(false); }
     else onRefresh();
   }
 
@@ -940,31 +951,31 @@ function AccountPanel({ account, onClose, onRefresh }: { account: Omit<AuthUserR
   return (
     <div style={{ padding: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, paddingBottom: 12, borderBottom: '1px solid var(--border-subtle)' }}>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: 'var(--accent)', textTransform: 'uppercase' }}>System User</div>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: 'var(--accent)', textTransform: 'uppercase' }}>{t('ak.accountTitle')}</div>
         <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: 4 }}>✕</button>
       </div>
       <div style={{ marginBottom: 16, padding: '12px 14px', background: 'var(--accent-dim)', border: '1px solid rgba(0,212,255,0.12)', borderRadius: 8 }}>
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{account.displayName}</div>
         <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>@{account.username}</div>
-        <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 4 }}>Created {new Date(account.createdAt).toLocaleDateString()}</div>
+        <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 4 }}>{t('ak.accountCreated', { date: new Date(account.createdAt).toLocaleDateString() })}</div>
       </div>
       {error && <div style={{ marginBottom: 12, padding: '8px 10px', borderRadius: 6, background: 'var(--red-dim)', color: 'var(--red)', fontSize: 12 }}>{error}</div>}
-      <label style={labelStyle}>Display name</label>
+      <label style={labelStyle}>{t('keys.fieldDisplayName')}</label>
       <input value={displayName} onChange={e => setDisplayName(e.target.value)} style={fieldStyle} />
-      <label style={labelStyle}>Dashboard role</label>
+      <label style={labelStyle}>{t('ak.accountRole')}</label>
       <select value={role} onChange={e => setRole(e.target.value as AuthRole)} style={{ ...fieldStyle, marginBottom: 14 }}>
-        <option value="viewer">viewer — read-only</option>
-        <option value="operator">operator — security + device actions</option>
-        <option value="admin">admin — key/user mutation, backups</option>
-        <option value="owner">owner — full access + account management</option>
+        <option value="viewer">{t('ak.roleViewer')}</option>
+        <option value="operator">{t('keys.roleOperator')}</option>
+        <option value="admin">{t('keys.roleAdmin')}</option>
+        <option value="owner">{t('keys.roleOwner')}</option>
       </select>
-      <label style={labelStyle}>New password (leave blank to keep)</label>
+      <label style={labelStyle}>{t('ak.accountNewPassword')}</label>
       <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="••••••••••" style={fieldStyle} />
       <button onClick={save} disabled={saving} style={{ width: '100%', marginBottom: 8, background: 'var(--accent)', color: 'var(--bg)', border: 'none', borderRadius: 7, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-        {saving ? 'Saving…' : 'Save changes'}
+        {saving ? t('ak.saving') : t('keys.saveChanges')}
       </button>
       <button onClick={del} disabled={deleting} style={{ width: '100%', background: 'var(--red-dim)', color: 'var(--red)', border: '1px solid rgba(255,98,90,0.25)', borderRadius: 7, padding: '9px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-        {deleting ? 'Deleting…' : 'Delete account'}
+        {deleting ? t('ak.deleting') : t('ak.accountDelete')}
       </button>
     </div>
   );

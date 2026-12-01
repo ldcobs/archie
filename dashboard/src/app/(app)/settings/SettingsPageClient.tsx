@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { copyText } from '@/lib/clipboard';
 import useSWR from 'swr';
 import {
@@ -20,6 +20,7 @@ import type { RedactedSmtpConfig } from '@/lib/smtp-config';
 import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme-client';
+import { LanguageSelect } from '@/components/LanguageSelect';
 import { SettingsCard, Field, TextInput, TextArea, Select, Segmented, Toggle } from './tab-helpers';
 
 type ProtectionMode = 'temp-ban' | 'permanent-deny';
@@ -49,6 +50,21 @@ interface MessageState {
   type?: 'mode' | 'threshold' | 'backup';
 }
 
+type Translate = (key: string, vars?: Record<string, string>) => string;
+
+const daysText = (t: Translate, n: number) => t(n === 1 ? 'settings.daysOne' : 'settings.daysMany', { n: String(n) });
+const minutesText = (t: Translate, n: number) => t(n === 1 ? 'settings.minutesOne' : 'settings.minutesMany', { n: String(n) });
+const timesText = (t: Translate, n: number) => t(n === 1 ? 'settings.flowTimesOne' : 'settings.flowTimesMany', { n: String(n) });
+
+// Puts React nodes into the {name} placeholders of a translated sentence, so a sentence
+// with emphasised parts stays one key and each language keeps its own word order.
+function fillNodes(text: string, nodes: Record<string, React.ReactNode>) {
+  return text.split(/(\{\w+\})/).map((part, i) => {
+    const name = /^\{(\w+)\}$/.exec(part)?.[1];
+    return <Fragment key={i}>{name !== undefined && name in nodes ? nodes[name] : part}</Fragment>;
+  });
+}
+
 // ─── Slider ──────────────────────────────────────────────────────────────────
 
 function PolicySlider({
@@ -58,6 +74,7 @@ function PolicySlider({
   value: number; min: number; max: number; unit?: string;
   onChange: (v: number) => void;
 }) {
+  const { t } = useI18n();
   const pct = Math.round(((value - min) / (max - min)) * 100);
   return (
     <div>
@@ -88,7 +105,7 @@ function PolicySlider({
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10.5, color: 'var(--text-faint)' }}>
         <span style={{ flexShrink: 0 }}>{min}</span>
-        <span style={{ color: 'var(--text-dim)', textAlign: 'center' }}>Recommended: {recommended}</span>
+        <span style={{ color: 'var(--text-dim)', textAlign: 'center' }}>{t('settings.recommendedValue', { value: recommended })}</span>
         <span style={{ flexShrink: 0 }}>{max}</span>
       </div>
     </div>
@@ -114,6 +131,7 @@ function FlowRow({ icon, children, tinted }: { icon: React.ReactNode; children: 
 }
 
 function PolicyModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, width: '100%', maxWidth: 680, maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 24px 64px rgba(0,0,0,0.35)' }}>
@@ -122,17 +140,17 @@ function PolicyModal({ onClose }: { onClose: () => void }) {
             <IconShield size={26} stroke={1.7} />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 4 }}>How Security Policy Works</div>
-            <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>Archie uses fail2ban under the hood. Thresholds you set here translate directly into fail2ban jail rules applied on the next cycle (≤ 60 s).</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 4 }}>{t('settings.howTitle')}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.5 }}>{t('settings.howIntro')}</div>
           </div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-faint)', fontSize: 22, lineHeight: 1, padding: 4, flexShrink: 0 }}>×</button>
         </div>
         <div style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 24 }}>
           {([
-            { Icon: IconUser, color: 'var(--accent)', title: '1 · Detection — Failed Login Threshold', body: 'fail2ban monitors auth logs for SSH authentication failures. When an IP exceeds the Failed Login Threshold within the Detection Window, fail2ban fires a ban action.' },
-            { Icon: IconClock, color: 'var(--green)', title: '2 · Temporary Ban', body: 'The offending IP is blocked at the firewall for the Temporary Ban Duration you set. Existing active sessions are unaffected — the ban applies to new connection attempts only.' },
-            { Icon: IconShield, color: 'var(--amber)', title: '3 · Repeat-Offender Escalation', body: 'Archie tracks how many times each IP has been temporarily banned within the Repeat-Offender Window. When that count reaches the Escalation Trigger, the IP is promoted to the permanent block list.' },
-            { Icon: IconLock, color: 'var(--red)', title: '4 · Permanent Deny', body: 'IPs on the permanent block list are blocked indefinitely and survive reboots. Switching the Protection Mode to Permanent Deny makes all first-time bans immediately permanent.' },
+            { Icon: IconUser, color: 'var(--accent)', title: t('settings.howStep1Title'), body: t('settings.howStep1Body') },
+            { Icon: IconClock, color: 'var(--green)', title: t('settings.howStep2Title'), body: t('settings.howStep2Body') },
+            { Icon: IconShield, color: 'var(--amber)', title: t('settings.howStep3Title'), body: t('settings.howStep3Body') },
+            { Icon: IconLock, color: 'var(--red)', title: t('settings.howStep4Title'), body: t('settings.howStep4Body') },
           ]).map(({ Icon, color, title, body }) => (
             <div key={title} style={{ display: 'flex', gap: 16 }}>
               <div style={{ width: 40, height: 40, borderRadius: 10, background: `color-mix(in srgb, ${color} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 25%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', color, flexShrink: 0 }}>
@@ -151,6 +169,7 @@ function PolicyModal({ onClose }: { onClose: () => void }) {
 }
 
 function EffectivePolicyFlow({ form, mode, onLearnMore }: { form: SecurityThresholds; mode: ProtectionMode; onLearnMore: () => void }) {
+  const { t } = useI18n();
   const b = (v: React.ReactNode) => <strong style={{ color: 'var(--text-bright)' }}>{v}</strong>;
   const dim = (v: string) => <span style={{ color: 'var(--text-faint)' }}>{v}</span>;
   const arrow = (ch: string) => <div style={{ textAlign: 'center', color: 'var(--text-faint)', fontSize: 18, lineHeight: 1, marginBlock: 2 }}>{ch}</div>;
@@ -158,34 +177,34 @@ function EffectivePolicyFlow({ form, mode, onLearnMore }: { form: SecurityThresh
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: 'var(--accent)', textTransform: 'uppercase' }}>Effective Policy</span>
-        <span style={{ fontSize: 10.5, fontWeight: 700, color: permanent ? 'var(--red)' : 'var(--green)' }}>{permanent ? 'Permanent Deny' : 'Temporary Ban'}</span>
+        <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, color: 'var(--accent)', textTransform: 'uppercase' }}>{t('settings.effectivePolicy')}</span>
+        <span style={{ fontSize: 10.5, fontWeight: 700, color: permanent ? 'var(--red)' : 'var(--green)' }}>{permanent ? t('settings.modePermanentDeny') : t('settings.modeTempBan')}</span>
       </div>
       <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5, marginBottom: 14 }}>
         {permanent
-          ? 'First offense is blocked permanently — no temporary phase, no second chance.'
-          : 'Offenders are blocked temporarily first, and only escalated to a permanent block if they keep coming back.'}
+          ? t('settings.flowPermanentDesc')
+          : t('settings.flowTempDesc')}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <FlowRow icon={<IconUser size={24} stroke={1.6} />}>If an IP fails SSH login {b(form.attemptThreshold + ' times')} within {b(form.attemptWindowMinutes + ' minutes')}</FlowRow>
+        <FlowRow icon={<IconUser size={24} stroke={1.6} />}>{fillNodes(t('settings.flowDetect'), { count: b(timesText(t, form.attemptThreshold)), window: b(minutesText(t, form.attemptWindowMinutes)) })}</FlowRow>
         {permanent ? (
           <>
             {arrow('↓')}
-            <FlowRow icon={<IconLock size={24} stroke={1.6} />} tinted>Add it to the {b('permanent block list')} immediately {dim('(survives reboots)')}</FlowRow>
+            <FlowRow icon={<IconLock size={24} stroke={1.6} />} tinted>{fillNodes(t('settings.flowPermAdd'), { list: b(t('settings.flowPermList')), note: dim(t('settings.flowSurvivesNote')) })}</FlowRow>
           </>
         ) : (
           <>
             {arrow('↓')}
-            <FlowRow icon={<IconClock size={24} stroke={1.6} />}>Block for {b(form.tempBanDays + ' days')} {dim('(temporary ban)')}</FlowRow>
+            <FlowRow icon={<IconClock size={24} stroke={1.6} />}>{fillNodes(t('settings.flowBlockFor'), { days: b(daysText(t, form.tempBanDays)), note: dim(t('settings.flowTempNote')) })}</FlowRow>
             {arrow('↓')}
-            <FlowRow icon={<IconShield size={24} stroke={1.6} />}>If the same IP is banned {b(form.tempBanCountBeforeEscalation + ' times')} within {b(form.repeatWindowDays + ' days')}</FlowRow>
+            <FlowRow icon={<IconShield size={24} stroke={1.6} />}>{fillNodes(t('settings.flowRepeat'), { count: b(timesText(t, form.tempBanCountBeforeEscalation)), window: b(daysText(t, form.repeatWindowDays)) })}</FlowRow>
             {arrow('═')}
-            <FlowRow icon={<IconLock size={24} stroke={1.6} />}>Escalate to {b('permanent deny')} {dim('(added to permanent block list)')}</FlowRow>
+            <FlowRow icon={<IconLock size={24} stroke={1.6} />}>{fillNodes(t('settings.flowEscalate'), { target: b(t('settings.flowPermDeny')), note: dim(t('settings.flowAddedNote')) })}</FlowRow>
           </>
         )}
       </div>
       <div style={{ marginTop: 16 }}>
-        <button onClick={onLearnMore} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 12.5, color: 'var(--accent)', fontFamily: 'inherit', fontWeight: 600 }}>Learn more about policy behavior →</button>
+        <button onClick={onLearnMore} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 12.5, color: 'var(--accent)', fontFamily: 'inherit', fontWeight: 600 }}>{t('settings.learnMore')}</button>
       </div>
     </div>
   );
@@ -219,52 +238,47 @@ function Banner({ msg }: { msg: MessageState }) {
 
 // ─── Invite option catalogs ───────────────────────────────────────────────────
 
-const PROFILE_OPTS = [
-  { value: 'standard',    label: 'Standard Access' },
-  { value: 'compatible',  label: 'Compatible' },
-  { value: 'universal',   label: 'Universal' },
-  { value: 'performance', label: 'Performance' },
-  { value: 'cdn-safe',    label: 'CDN Safe' },
-  { value: 'legacy',      label: 'Legacy' },
-];
-const profileLabel = (v: string) => PROFILE_OPTS.find(o => o.value === v)?.label ?? v;
+// Entries with `key` are translated when rendered; the rest are product and platform names.
+interface KeyedOpt { value: string; key: string }
 
-const EXPIRY_OPTS = [
-  { value: '1',  label: '1 day' },
-  { value: '7',  label: '7 days' },
-  { value: '14', label: '14 days' },
-  { value: '30', label: '30 days' },
-];
-const TRAFFIC_OPTS = [
-  { value: '0',   label: 'No limit' },
-  { value: '10',  label: '10 GB' },
-  { value: '50',  label: '50 GB' },
-  { value: '100', label: '100 GB' },
-  { value: '250', label: '250 GB' },
-  { value: '500', label: '500 GB' },
-];
-const DEVICE_OPTS = [
-  { value: 'single',   label: 'Single device' },
-  { value: 'multiple', label: 'Multiple devices' },
-  { value: 'approval', label: 'Approval required' },
-];
-const deviceLabel = (v: string) => DEVICE_OPTS.find(o => o.value === v)?.label ?? v;
+const keyedOptions = (t: Translate, opts: KeyedOpt[]) => opts.map(o => ({ value: o.value, label: t(o.key) }));
+const keyedLabel = (t: Translate, opts: KeyedOpt[], v: string) => {
+  const opt = opts.find(o => o.value === v);
+  return opt ? t(opt.key) : v;
+};
 
-const POSTURE_OPTS = [
-  { value: 'strict',   label: 'Strict' },
-  { value: 'balanced', label: 'Balanced' },
-  { value: 'open',     label: 'Open' },
+const PROFILE_OPTS: KeyedOpt[] = [
+  { value: 'standard',    key: 'settings.profileStandard' },
+  { value: 'compatible',  key: 'ak.presetCompatible' },
+  { value: 'universal',   key: 'ak.presetUniversal' },
+  { value: 'performance', key: 'ak.presetPerformance' },
+  { value: 'cdn-safe',    key: 'ak.presetCdnSafe' },
+  { value: 'legacy',      key: 'ak.presetLegacy' },
 ];
-const postureLabel = (v: string) => POSTURE_OPTS.find(o => o.value === v)?.label ?? v;
 
-const POLICY_OPTS = [
-  { value: 'temp-ban',       label: 'Temporary ban' },
-  { value: 'permanent-deny', label: 'Permanent deny' },
+const EXPIRY_DAYS = ['1', '7', '14', '30'];
+// '0' means no limit.
+const TRAFFIC_GB = ['0', '10', '50', '100', '250', '500'];
+
+const DEVICE_OPTS: KeyedOpt[] = [
+  { value: 'single',   key: 'settings.deviceSingle' },
+  { value: 'multiple', key: 'settings.deviceMultiple' },
+  { value: 'approval', key: 'settings.deviceApproval' },
 ];
-const policyLabel = (v: string) => POLICY_OPTS.find(o => o.value === v)?.label ?? v;
 
+const POSTURE_OPTS: KeyedOpt[] = [
+  { value: 'strict',   key: 'settings.postureStrict' },
+  { value: 'balanced', key: 'settings.postureBalanced' },
+  { value: 'open',     key: 'ak.postureOpen' },
+];
+
+const POLICY_OPTS: KeyedOpt[] = [
+  { value: 'temp-ban',       key: 'settings.policyTempBan' },
+  { value: 'permanent-deny', key: 'settings.policyPermanentDeny' },
+];
+
+// The "let the customer choose" entry (empty value) is added where the list is rendered.
 const CLIENT_OPTS = [
-  { value: '',            label: 'Let the customer choose' },
   { value: 'hiddify',     label: 'Hiddify' },
   { value: 'amnezia',     label: 'Amnezia VPN' },
   { value: 'v2rayng',     label: 'v2rayNG' },
@@ -284,22 +298,22 @@ const TAB_OPTS = [
   { value: 'mac',     label: 'macOS' },
   { value: 'linux',   label: 'Linux' },
 ];
-const EXPIRED_OPTS = [
-  { value: 'show',     label: 'Show expired' },
-  { value: 'redirect', label: 'Redirect to support' },
-  { value: 'hide',     label: 'Hide page' },
+const EXPIRED_OPTS: KeyedOpt[] = [
+  { value: 'show',     key: 'settings.handlingShowExpired' },
+  { value: 'redirect', key: 'settings.handlingRedirect' },
+  { value: 'hide',     key: 'settings.handlingHide' },
 ];
-const REVOKED_OPTS = [
-  { value: 'revoked',  label: 'Access revoked' },
-  { value: 'redirect', label: 'Redirect to support' },
-  { value: 'hide',     label: 'Hide page' },
+const REVOKED_OPTS: KeyedOpt[] = [
+  { value: 'revoked',  key: 'invite.revokedTitle' },
+  { value: 'redirect', key: 'settings.handlingRedirect' },
+  { value: 'hide',     key: 'settings.handlingHide' },
 ];
 
-const INVITE_STATUS_META: Record<string, { label: string; color: string; bg: string }> = {
-  accepted: { label: 'Accepted', color: 'var(--green)', bg: 'var(--green-dim)' },
-  pending:  { label: 'Pending',  color: 'var(--accent)', bg: 'color-mix(in srgb, var(--accent) 14%, transparent)' },
-  expired:  { label: 'Expired',  color: 'var(--amber)', bg: 'var(--amber-dim)' },
-  revoked:  { label: 'Revoked',  color: 'var(--red)', bg: 'var(--red-dim)' },
+const INVITE_STATUS_META: Record<string, { key: string; color: string; bg: string }> = {
+  accepted: { key: 'settings.inviteAccepted', color: 'var(--green)', bg: 'var(--green-dim)' },
+  pending:  { key: 'settings.invitePending',  color: 'var(--accent)', bg: 'color-mix(in srgb, var(--accent) 14%, transparent)' },
+  expired:  { key: 'settings.inviteExpired',  color: 'var(--amber)', bg: 'var(--amber-dim)' },
+  revoked:  { key: 'settings.inviteRevoked',  color: 'var(--red)', bg: 'var(--red-dim)' },
 };
 
 function inviteLinkFor(token: string) {
@@ -309,6 +323,7 @@ function inviteLinkFor(token: string) {
 }
 
 function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refresh: () => void }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -327,8 +342,8 @@ function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refre
     if (selected.size === 0) return;
     setBusy(true);
     try {
-      await Promise.all([...selected].map(t =>
-        fetch(apiUrl(`/api/invite/${t}`), { method: 'DELETE' }).catch(() => {})));
+      await Promise.all([...selected].map(token =>
+        fetch(apiUrl(`/api/invite/${token}`), { method: 'DELETE' }).catch(() => {})));
       setSelected(new Set());
       refresh();
     } finally { setBusy(false); }
@@ -345,13 +360,13 @@ function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refre
 
   return (
     <SettingsCard
-      title="Sent invites"
-      subtitle={`${invites.length} total · ${accepted} accepted · ${pending} pending`}
+      title={t('settings.sentInvites')}
+      subtitle={t('settings.sentInvitesCount', { total: String(invites.length), accepted: String(accepted), pending: String(pending) })}
       action={
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {selected.size > 0 && (
             <button onClick={deleteSelected} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: 'var(--red)', background: 'var(--red-dim)', border: '1px solid color-mix(in srgb, var(--red) 30%, transparent)', borderRadius: 7, padding: '4px 10px', cursor: 'pointer' }}>
-              <IconTrash size={13} /> Delete {selected.size}
+              <IconTrash size={13} /> {t('settings.deleteCount', { n: String(selected.size) })}
             </button>
           )}
           <button onClick={() => setOpen(o => !o)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-dim)', display: 'flex', padding: 3 }}>
@@ -362,19 +377,19 @@ function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refre
     >
       {open && (
         invites.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-faint)', padding: '8px 2px' }}>No invites yet. Generate one above.</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text-faint)', padding: '8px 2px' }}>{t('settings.noInvites')}</div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 540 }}>
               <thead>
                 <tr>
                   <th style={{ ...th, width: 28 }} />
-                  <th style={th}>Name</th>
-                  <th style={th}>Access</th>
-                  <th style={th}>Sent</th>
-                  <th style={th}>Status</th>
-                  <th style={th}>Created</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Link</th>
+                  <th style={th}>{t('settings.colName')}</th>
+                  <th style={th}>{t('settings.access')}</th>
+                  <th style={th}>{t('settings.colSent')}</th>
+                  <th style={th}>{t('common.status')}</th>
+                  <th style={th}>{t('settings.colCreated')}</th>
+                  <th style={{ ...th, textAlign: 'right' }}>{t('settings.link')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -387,24 +402,24 @@ function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refre
                       </td>
                       <td style={td}>
                         {inv.usedBy ?? inv.displayName ?? <span style={{ color: 'var(--text-faint)' }}>—</span>}
-                        {inv.resend && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: 'var(--accent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)', borderRadius: 4, padding: '1px 4px' }}>RESEND</span>}
+                        {inv.resend && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: 'var(--accent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)', borderRadius: 4, padding: '1px 4px' }}>{t('settings.resendBadge')}</span>}
                       </td>
-                      <td style={{ ...td, color: 'var(--text-dim)' }}>{profileLabel(inv.profile ?? 'standard')}</td>
+                      <td style={{ ...td, color: 'var(--text-dim)' }}>{keyedLabel(t, PROFILE_OPTS, inv.profile ?? 'standard')}</td>
                       <td style={{ ...td, color: 'var(--text-dim)' }}>
                         {inv.sentVia === 'email' ? (
                           inv.emailSent
-                            ? <span style={{ color: 'var(--green)' }} title="Delivered">Email ✓</span>
+                            ? <span style={{ color: 'var(--green)' }} title={t('settings.delivered')}>{t('settings.email')} ✓</span>
                             : inv.emailError
-                              ? <span style={{ color: 'var(--red)' }} title={inv.emailError}>Email ✗</span>
-                              : 'Email'
-                        ) : 'Link'}
+                              ? <span style={{ color: 'var(--red)' }} title={inv.emailError}>{t('settings.email')} ✗</span>
+                              : t('settings.email')
+                        ) : t('settings.link')}
                       </td>
                       <td style={td}>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: sm.color, background: sm.bg, borderRadius: 20, padding: '2px 9px' }}>{sm.label}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: sm.color, background: sm.bg, borderRadius: 20, padding: '2px 9px' }}>{t(sm.key)}</span>
                       </td>
                       <td style={{ ...td, color: 'var(--text-dim)' }}>{new Date(inv.createdAt).toLocaleDateString()}</td>
                       <td style={{ ...td, textAlign: 'right' }}>
-                        <button onClick={() => copyLink(inv.token)} title="Copy invite link" style={{ background: 'none', border: 'none', cursor: 'pointer', color: copied === inv.token ? 'var(--green)' : 'var(--text-dim)', display: 'inline-flex', padding: 3 }}>
+                        <button onClick={() => copyLink(inv.token)} title={t('settings.copyInviteLink')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: copied === inv.token ? 'var(--green)' : 'var(--text-dim)', display: 'inline-flex', padding: 3 }}>
                           {copied === inv.token ? <IconCheck size={15} /> : <IconCopy size={15} />}
                         </button>
                       </td>
@@ -421,6 +436,7 @@ function SentInvitesCard({ invites, refresh }: { invites: InviteSummary[]; refre
 }
 
 function SmtpSettingsCard() {
+  const { t } = useI18n();
   const { data, mutate } = useSWR<{ smtp: RedactedSmtpConfig }>(apiUrl('/api/settings/smtp'), fetchJson, { dedupingInterval: 5_000 });
   const smtp = data?.smtp;
 
@@ -454,14 +470,14 @@ function SmtpSettingsCard() {
       setHostD(undefined); setPortD(undefined); setSecureD(undefined);
       setUserD(undefined); setFromD(undefined); setPass('');
       await mutate();
-      setNote({ ok: true, text: 'SMTP settings saved.' });
+      setNote({ ok: true, text: t('settings.smtpSaved') });
     } catch (e) {
-      setNote({ ok: false, text: e instanceof Error ? e.message : 'Save failed.' });
+      setNote({ ok: false, text: e instanceof Error ? e.message : t('settings.saveFailed') });
     } finally { setBusy(null); }
   }
 
   async function test() {
-    if (!testTo) { setNote({ ok: false, text: 'Enter a recipient address to test.' }); return; }
+    if (!testTo) { setNote({ ok: false, text: t('settings.smtpEnterRecipient') }); return; }
     setBusy('test'); setNote(null);
     try {
       const res = await fetch(apiUrl('/api/settings/smtp'), {
@@ -469,50 +485,50 @@ function SmtpSettingsCard() {
         body: JSON.stringify({ action: 'test', to: testTo }),
       });
       const r = await res.json();
-      setNote(r.ok ? { ok: true, text: `Test email sent to ${testTo}.` } : { ok: false, text: r.error ?? 'Test failed.' });
+      setNote(r.ok ? { ok: true, text: t('settings.smtpTestSent', { to: testTo }) } : { ok: false, text: r.error ?? t('settings.smtpTestFailed') });
     } catch {
-      setNote({ ok: false, text: 'Network error.' });
+      setNote({ ok: false, text: t('settings.networkErrorNote') });
     } finally { setBusy(null); }
   }
 
   const statusText = smtp?.configured
-    ? `Active — sending as ${smtp.from}${smtp.source === 'env' ? ' (from environment)' : ''}`
-    : 'Not configured — invite emails are disabled until host + From are set.';
+    ? t(smtp.source === 'env' ? 'settings.smtpActiveEnv' : 'settings.smtpActive', { from: smtp.from })
+    : t('settings.smtpNotConfigured');
 
   return (
     <SettingsCard
-      title="Email delivery (SMTP)"
+      title={t('settings.smtpTitle')}
       subtitle={statusText}
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
-        <Field label="SMTP host" hint="e.g. smtp.sendgrid.net">
+        <Field label={t('settings.smtpHost')} hint={t('settings.smtpHostHint')}>
           <TextInput value={host} onChange={e => setHostD(e.target.value)} placeholder="smtp.example.com" />
         </Field>
-        <Field label="Port">
+        <Field label={t('gateways.port')}>
           <TextInput value={port} onChange={e => setPortD(e.target.value)} inputMode="numeric" placeholder="587" />
         </Field>
-        <Field label="Encryption" hint="On = implicit TLS (465); Off = STARTTLS (587)">
+        <Field label={t('settings.encryption')} hint={t('settings.encryptionHint')}>
           <Toggle on={secure} onChange={setSecureD} onLabel="TLS (465)" offLabel="STARTTLS (587)" />
         </Field>
-        <Field label="From address" hint="Shown as the sender">
+        <Field label={t('settings.fromAddress')} hint={t('settings.fromAddressHint')}>
           <TextInput value={from} onChange={e => setFromD(e.target.value)} placeholder="VPN <invites@example.com>" />
         </Field>
-        <Field label="Username">
+        <Field label={t('login.username')}>
           <TextInput value={user} onChange={e => setUserD(e.target.value)} placeholder="apikey / user" autoComplete="off" />
         </Field>
-        <Field label="Password" hint={smtp?.hasPass ? 'A password is set — leave blank to keep it' : 'Required if your server needs auth'}>
+        <Field label={t('login.password')} hint={smtp?.hasPass ? t('settings.passwordSetHint') : t('settings.passwordNeededHint')}>
           <TextInput type="password" value={pass} onChange={e => setPass(e.target.value)} placeholder={smtp?.hasPass ? '••••••••' : ''} autoComplete="new-password" />
         </Field>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 16 }}>
         <button onClick={save} disabled={busy === 'save'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', border: 'none', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: '#3361c9', color: '#fff', opacity: busy === 'save' ? 0.7 : 1 }}>
-          {busy === 'save' ? 'Saving…' : 'Save SMTP settings'}
+          {busy === 'save' ? t('settings.saving') : t('settings.saveSmtp')}
         </button>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: '1 1 240px', minWidth: 200 }}>
           <TextInput value={testTo} onChange={e => setTestTo(e.target.value)} placeholder="you@example.com" style={{ flex: 1 }} />
-          <button onClick={test} disabled={busy === 'test' || !smtp?.configured} title={smtp?.configured ? '' : 'Save a valid config first'} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', cursor: busy || !smtp?.configured ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', whiteSpace: 'nowrap', opacity: !smtp?.configured ? 0.5 : 1 }}>
-            {busy === 'test' ? 'Sending…' : 'Send test'}
+          <button onClick={test} disabled={busy === 'test' || !smtp?.configured} title={smtp?.configured ? '' : t('settings.smtpSaveFirst')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', cursor: busy || !smtp?.configured ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', whiteSpace: 'nowrap', opacity: !smtp?.configured ? 0.5 : 1 }}>
+            {busy === 'test' ? t('settings.sending') : t('settings.sendTest')}
           </button>
         </div>
       </div>
@@ -529,6 +545,7 @@ function SmtpSettingsCard() {
 interface GeoSettingsView { enabled: boolean; hasKey: boolean; encrypted: boolean }
 
 function GeoSettingsCard() {
+  const { t } = useI18n();
   const { data, mutate } = useSWR<{ geo: GeoSettingsView }>(apiUrl('/api/settings/lookups'), fetchJson, { dedupingInterval: 5_000 });
   const geo = data?.geo;
   const [enabledD, setEnabledD] = useState<boolean>();
@@ -548,37 +565,35 @@ function GeoSettingsCard() {
       await mutate();
       setNote({ ok: true, text: done });
     } catch (e) {
-      setNote({ ok: false, text: e instanceof Error ? e.message : 'Save failed.' });
+      setNote({ ok: false, text: e instanceof Error ? e.message : t('settings.saveFailed') });
     } finally { setBusy(false); }
   }
 
-  const statusText = !geo ? 'Loading…'
-    : !geo.enabled ? 'Off — no address leaves this server; country, ISP and the attack map stay empty for new addresses.'
-    : geo.encrypted ? 'On — looked-up addresses are sent encrypted (HTTPS, with your key).'
-    : 'On — looked-up addresses are sent unencrypted (HTTP). Add a key to encrypt them, or turn lookups off.';
+  const statusText = !geo ? t('ak.loading')
+    : !geo.enabled ? t('settings.geoOff')
+    : geo.encrypted ? t('settings.geoOnEncrypted')
+    : t('settings.geoOnPlain');
 
   return (
-    <SettingsCard title="Location lookups" subtitle={statusText}>
+    <SettingsCard title={t('settings.geoTitle')} subtitle={statusText}>
       <div style={{ fontSize: 12.5, color: 'var(--text-dim)', lineHeight: 1.55, marginBottom: 14, maxWidth: 760 }}>
-        To show a country and provider next to connections, to draw the attack map and to check devices, Archie asks
-        the outside service ip-api.com about IP addresses of your users and of attackers. Without a key that service
-        answers only over plain HTTP. A paid ip-api.com key moves the lookups to HTTPS.
+        {t('settings.geoDesc')}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-        <Field label="Lookups">
-          <Toggle on={enabled} onChange={setEnabledD} onLabel="On" offLabel="Off" />
+        <Field label={t('settings.geoLookups')}>
+          <Toggle on={enabled} onChange={setEnabledD} onLabel={t('settings.on')} offLabel={t('settings.off')} />
         </Field>
-        <Field label="ip-api.com key (optional)" hint={geo?.hasKey ? 'A key is set — leave blank to keep it' : 'Letters and digits only'}>
+        <Field label={t('settings.geoKeyLabel')} hint={geo?.hasKey ? t('settings.geoKeySetHint') : t('settings.geoKeyHint')}>
           <TextInput type="password" value={key} onChange={e => setKey(e.target.value)} placeholder={geo?.hasKey ? '••••••••' : ''} autoComplete="new-password" />
         </Field>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginTop: 16 }}>
-        <button onClick={() => save({ enabled, ...(key ? { apiKey: key } : {}) }, 'Location lookup settings saved.')} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', border: 'none', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: '#3361c9', color: '#fff', opacity: busy ? 0.7 : 1 }}>
-          {busy ? 'Saving…' : 'Save lookup settings'}
+        <button onClick={() => save({ enabled, ...(key ? { apiKey: key } : {}) }, t('settings.geoSaved'))} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', border: 'none', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: '#3361c9', color: '#fff', opacity: busy ? 0.7 : 1 }}>
+          {busy ? t('settings.saving') : t('settings.geoSave')}
         </button>
         {geo?.hasKey && (
-          <button onClick={() => save({ apiKey: '' }, 'Key removed.')} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
-            Remove key
+          <button onClick={() => save({ apiKey: '' }, t('settings.geoKeyRemoved'))} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, borderRadius: 8, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)' }}>
+            {t('settings.geoRemoveKey')}
           </button>
         )}
       </div>
@@ -592,7 +607,7 @@ function GeoSettingsCard() {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function SettingsPageClient() {
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { data: session } = useSWR<SessionPayload>(apiUrl('/api/auth/session'), fetchJson, { dedupingInterval: 2_000 });
   const { data: modeData, mutate: mutateMode } = useSWR<{ mode: ProtectionMode }>(apiUrl('/api/security-mode'), fetchJson, { dedupingInterval: 2_000 });
@@ -618,6 +633,7 @@ export default function SettingsPageClient() {
   }, []);
 
   // ── Invite builder state ───────────────────────────────────────────────────
+  // Sent to the server as the invite's welcome text, so it is not tied to the console language.
   const DEFAULT_WELCOME = 'Welcome! Your secure VPN access is ready — follow the steps to connect.';
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -675,7 +691,7 @@ export default function SettingsPageClient() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) { setInviteError(data.error ?? 'Error'); return; }
+      if (!res.ok) { setInviteError(data.error ?? t('settings.error')); return; }
       const base = (process.env.NEXT_PUBLIC_PUBLIC_BASE_URL ?? window.location.origin + '/v3');
       setInviteToken(data.token.token);
       setInviteLink(`${base}/invite/${data.token.token}`);
@@ -683,13 +699,13 @@ export default function SettingsPageClient() {
       // Surface the email delivery outcome when the operator sent by email.
       if (sentVia === 'email' && data.email) {
         if (data.email.sent) {
-          setMessage({ ok: true, title: 'Invite emailed', text: `Sent the invite link to ${inviteEmail}.` });
+          setMessage({ ok: true, title: t('settings.inviteEmailed'), text: t('settings.inviteEmailedText', { email: inviteEmail }) });
         } else {
-          setInviteError(data.email.error ?? 'Email could not be sent.');
+          setInviteError(data.email.error ?? t('settings.emailNotSent'));
         }
       }
     } catch {
-      setInviteError('Network error');
+      setInviteError(t('settings.networkError'));
     } finally {
       setInviteLoading(false);
     }
@@ -711,7 +727,7 @@ export default function SettingsPageClient() {
   }
 
   function sendInviteEmail() {
-    if (!inviteEmail) { setInviteError('Add an email address above to send the invite.'); return; }
+    if (!inviteEmail) { setInviteError(t('settings.addEmailFirst')); return; }
     // Creates the invite and delivers it by email server-side (SMTP). The POST
     // returns the delivery outcome, surfaced in generateInvite().
     void generateInvite('email');
@@ -724,7 +740,10 @@ export default function SettingsPageClient() {
   // client is incompatible with the current profile, treat it as "let customer choose"
   // (derived, so no state-reset effect needed).
   const inviteProtocols = profileProtocols(inviteProfile);
-  const compatibleClientOpts = CLIENT_OPTS.filter(o => o.value === '' || clientSupportsAny(o.value, inviteProtocols));
+  const compatibleClientOpts = [
+    { value: '', label: t('settings.clientCustomerChoice') },
+    ...CLIENT_OPTS.filter(o => clientSupportsAny(o.value, inviteProtocols)),
+  ];
   const effectiveClient = inviteClient && clientSupportsAny(inviteClient, inviteProtocols) ? inviteClient : '';
 
   const mode = modeData?.mode ?? 'temp-ban';
@@ -734,10 +753,10 @@ export default function SettingsPageClient() {
     try {
       await fetchJson(apiUrl('/api/security-mode'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: nextMode }) });
       await mutateMode();
-      const label = nextMode === 'permanent-deny' ? 'Permanent Deny' : 'Temporary Ban';
-      setMessage({ ok: true, type: 'mode', title: 'Policy updated', text: `${label} is now the active enforcement mode. Fail2ban will apply the policy on the next cycle.` });
+      const label = nextMode === 'permanent-deny' ? t('settings.modePermanentDeny') : t('settings.modeTempBan');
+      setMessage({ ok: true, type: 'mode', title: t('settings.policyUpdated'), text: t('settings.policyUpdatedText', { mode: label }) });
     } catch (err) {
-      setMessage({ ok: false, title: 'Error', text: String(err) });
+      setMessage({ ok: false, title: t('settings.error'), text: String(err) });
     } finally {
       setModeSaving(false);
     }
@@ -749,9 +768,9 @@ export default function SettingsPageClient() {
     try {
       await fetchJson(apiUrl('/api/security-thresholds'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
       await mutateThresholds();
-      setMessage({ ok: true, type: 'threshold', title: 'Thresholds saved', text: 'Security thresholds updated successfully.' });
+      setMessage({ ok: true, type: 'threshold', title: t('settings.thresholdsSaved'), text: t('settings.thresholdsSavedText') });
     } catch (err) {
-      setMessage({ ok: false, title: 'Error', text: String(err) });
+      setMessage({ ok: false, title: t('settings.error'), text: String(err) });
     } finally {
       setThresholdSaving(false);
     }
@@ -762,9 +781,9 @@ export default function SettingsPageClient() {
     try {
       const text = await file.text();
       const result = await fetchJson<{ ok: boolean; restored: string[] }>(apiUrl('/api/backup'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
-      setMessage({ ok: true, type: 'backup', title: 'Backup restored', text: `Restored: ${result.restored.join(', ') || 'no files changed'}.` });
+      setMessage({ ok: true, type: 'backup', title: t('settings.backupRestored'), text: t('settings.backupRestoredText', { files: result.restored.join(', ') || t('settings.backupNoFiles') }) });
     } catch (err) {
-      setMessage({ ok: false, title: 'Error', text: String(err) });
+      setMessage({ ok: false, title: t('settings.error'), text: String(err) });
     }
   }
 
@@ -780,10 +799,10 @@ export default function SettingsPageClient() {
   const openImport = () => fileInputRef.current?.click();
 
   const TABS: { id: TabId; label: string; Icon: React.ComponentType<{ size?: number; stroke?: number }> }[] = [
-    { id: 'security',    label: 'Security Policy',      Icon: IconShieldLock },
-    { id: 'invites',     label: 'Invites & Onboarding', Icon: IconUserPlus   },
-    { id: 'preferences', label: 'Preferences',          Icon: IconSettings   },
-    { id: 'system',      label: 'System',               Icon: IconServer     },
+    { id: 'security',    label: t('settings.pageTitle'),      Icon: IconShieldLock },
+    { id: 'invites',     label: t('settings.tabInvites'),     Icon: IconUserPlus   },
+    { id: 'preferences', label: t('settings.tabPreferences'), Icon: IconSettings   },
+    { id: 'system',      label: t('settings.tabSystem'),      Icon: IconServer     },
   ];
 
   // ── Derived: group dropdown options ────────────────────────────────────────
@@ -793,23 +812,26 @@ export default function SettingsPageClient() {
     if (inviteGroup && !newGroupMode && !names.includes(inviteGroup)) names.push(inviteGroup);
     return names.map(n => ({ value: n, label: n }));
   })();
+  const profileLabel = (v: string) => keyedLabel(t, PROFILE_OPTS, v);
+  const deviceLabel = (v: string) => keyedLabel(t, DEVICE_OPTS, v);
+  const expiryText = daysText(t, Number(inviteExpiry));
   const iconBtnStyle: React.CSSProperties = { flexShrink: 0, width: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', cursor: 'pointer' };
 
   // ── Invitee preview (right column of Invites tab) ──────────────────────────
-  const brandName = inviteBrand || 'Your VPN';
+  const brandName = inviteBrand || t('settings.previewBrand');
   const previewBlock = (
     <SettingsCard
-      title="Preview"
-      subtitle="This is how invitees will see the onboarding page."
+      title={t('settings.preview')}
+      subtitle={t('settings.previewSub')}
       action={inviteLink
-        ? <a href={inviteLink} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>{ghostBtn('View full page', () => {}, <IconExternalLink size={14} />)}</a>
-        : <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>Generate to preview</span>}
+        ? <a href={inviteLink} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>{ghostBtn(t('settings.viewFullPage'), () => {}, <IconExternalLink size={14} />)}</a>
+        : <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('settings.generateToPreview')}</span>}
     >
       <div style={{ border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg)', padding: 16, display: 'flex', gap: 16, alignItems: 'flex-start' }}>
         <div style={{ width: 96, height: 96, flexShrink: 0, borderRadius: 10, border: '1px solid var(--border)', background: '#0a0a0f', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
           {inviteToken
             // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={apiUrl(`/api/invite/qr/${inviteToken}`)} alt="Invite QR" width={96} height={96} style={{ display: 'block' }} />
+            ? <img src={apiUrl(`/api/invite/qr/${inviteToken}`)} alt={t('settings.inviteQrAlt')} width={96} height={96} style={{ display: 'block' }} />
             : <IconQrcode size={40} style={{ color: 'rgba(255,255,255,0.12)' }} />}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -820,12 +842,12 @@ export default function SettingsPageClient() {
             )}
             <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>{brandName}</div>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2, lineHeight: 1.45 }}>{inviteWelcome || `Welcome to ${brandName}.`}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2, lineHeight: 1.45 }}>{inviteWelcome || t('settings.previewWelcome', { brand: brandName })}</div>
           <div style={{ display: 'flex', gap: 18, marginTop: 12, flexWrap: 'wrap' }}>
             {[
-              { label: 'Valid for', value: `${inviteExpiry} days` },
-              { label: 'Devices',   value: deviceLabel(inviteDevice) },
-              { label: 'Access',    value: profileLabel(inviteProfile) },
+              { label: t('settings.validFor'), value: expiryText },
+              { label: t('user.devices'),      value: deviceLabel(inviteDevice) },
+              { label: t('settings.access'),   value: profileLabel(inviteProfile) },
             ].map(s => (
               <div key={s.label}>
                 <div style={{ fontSize: 10.5, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{s.label}</div>
@@ -846,90 +868,90 @@ export default function SettingsPageClient() {
     <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1.5fr 1fr', gap: 18, alignItems: 'start' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
 
-        <SettingsCard title="Create invite" subtitle="Generate a secure invite link for new users.">
+        <SettingsCard title={t('settings.createInvite')} subtitle={t('settings.createInviteSub')}>
           <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr 1fr', gap: 14 }}>
-            <Field label="Display name" hint="Shown to the invitee">
+            <Field label={t('keys.fieldDisplayName')} hint={t('settings.shownToInvitee')}>
               <TextInput value={inviteName} onChange={e => setInviteName(e.target.value)} placeholder="Maria" />
             </Field>
-            <Field label="Email address" hint="Where to send the invite (optional)">
+            <Field label={t('settings.emailAddress')} hint={t('settings.emailAddressHint')}>
               <TextInput type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="maria@acme.com" />
             </Field>
-            <Field label="Group" hint="Users inherit group access">
+            <Field label={t('keys.fieldGroup')} hint={t('settings.groupHint')}>
               {newGroupMode ? (
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <TextInput autoFocus value={inviteGroup} onChange={e => setInviteGroup(e.target.value)} placeholder="New group name" style={{ flex: 1 }} />
-                  <button title="Pick existing group" onClick={() => { setNewGroupMode(false); setInviteGroup('Ungrouped'); }} style={iconBtnStyle}><IconX size={15} /></button>
+                  <TextInput autoFocus value={inviteGroup} onChange={e => setInviteGroup(e.target.value)} placeholder={t('keys.newGroupName')} style={{ flex: 1 }} />
+                  <button title={t('settings.pickExistingGroup')} onClick={() => { setNewGroupMode(false); setInviteGroup('Ungrouped'); }} style={iconBtnStyle}><IconX size={15} /></button>
                 </div>
               ) : (
                 <Select
                   value={inviteGroup}
                   onChange={v => { if (v === '__new__') { setNewGroupMode(true); setInviteGroup(''); } else setInviteGroup(v); }}
-                  options={[...groupOptions, { value: '__new__', label: '+ Create new group…' }]}
+                  options={[...groupOptions, { value: '__new__', label: t('settings.createNewGroup') }]}
                 />
               )}
             </Field>
 
-            <Field label="Access profile" hint="Protocol & network bundle">
-              <Select value={inviteProfile} onChange={setInviteProfile} options={PROFILE_OPTS} />
+            <Field label={t('settings.accessProfile')} hint={t('settings.accessProfileHint')}>
+              <Select value={inviteProfile} onChange={setInviteProfile} options={keyedOptions(t, PROFILE_OPTS)} />
             </Field>
-            <Field label="Expires in" hint="Invite expiration">
-              <Select value={inviteExpiry} onChange={setInviteExpiry} options={EXPIRY_OPTS} />
+            <Field label={t('settings.expiresIn')} hint={t('settings.expiresInHint')}>
+              <Select value={inviteExpiry} onChange={setInviteExpiry} options={EXPIRY_DAYS.map(v => ({ value: v, label: daysText(t, Number(v)) }))} />
             </Field>
-            <Field label="Traffic limit (optional)" hint="Per device">
-              <Select value={inviteTraffic} onChange={setInviteTraffic} options={TRAFFIC_OPTS} />
+            <Field label={t('settings.trafficLimitOptional')} hint={t('settings.perDevice')}>
+              <Select value={inviteTraffic} onChange={setInviteTraffic} options={TRAFFIC_GB.map(v => ({ value: v, label: v === '0' ? t('settings.noLimit') : t('settings.gb', { n: v }) }))} />
             </Field>
 
-            <Field label="Device policy" hint="How this invite can be used">
-              <Segmented value={inviteDevice} onChange={setInviteDevice} options={DEVICE_OPTS} />
+            <Field label={t('settings.devicePolicy')} hint={t('settings.devicePolicyHint')}>
+              <Segmented value={inviteDevice} onChange={setInviteDevice} options={keyedOptions(t, DEVICE_OPTS)} />
             </Field>
-            <Field label="VPN client" hint="Pin an app, or let the customer pick">
+            <Field label={t('settings.vpnClient')} hint={t('settings.vpnClientHint')}>
               <Select value={effectiveClient} onChange={setInviteClient} options={compatibleClientOpts} />
               <a href={apiUrl('/clients')} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 6, fontSize: 11, color: 'var(--accent)', textDecoration: 'none' }}>
-                <IconExternalLink size={12} /> Which apps work where?
+                <IconExternalLink size={12} /> {t('settings.whichApps')}
               </a>
             </Field>
-            <Field label="Security posture" hint="Device sharing enforcement for this user">
-              <Select value={invitePosture} onChange={setInvitePosture} options={POSTURE_OPTS} />
+            <Field label={t('ak.posture')} hint={t('settings.securityPostureHint')}>
+              <Select value={invitePosture} onChange={setInvitePosture} options={keyedOptions(t, POSTURE_OPTS)} />
             </Field>
-            <Field label="Security policy" hint="Threat response (server-wide)">
-              <Select value={invitePolicy} onChange={setInvitePolicy} options={POLICY_OPTS} />
+            <Field label={t('invite.securityPolicy')} hint={t('settings.securityPolicyHint')}>
+              <Select value={invitePolicy} onChange={setInvitePolicy} options={keyedOptions(t, POLICY_OPTS)} />
             </Field>
-            <Field label="Customer / brand" hint="Name and logo shown on invite page">
+            <Field label={t('settings.customerBrand')} hint={t('settings.customerBrandHint')}>
               <TextInput value={inviteBrand} onChange={e => setInviteBrand(e.target.value)} placeholder="Acme Corp" />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
                 {inviteLogo ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={inviteLogo} alt="Brand logo" style={{ width: 26, height: 26, borderRadius: 5, objectFit: 'cover', border: '1px solid var(--border)' }} />
-                    <button onClick={() => setInviteLogo('')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-dim)', fontSize: 11.5, fontFamily: 'inherit', padding: 0 }}>Remove logo</button>
+                    <img src={inviteLogo} alt={t('settings.brandLogoAlt')} style={{ width: 26, height: 26, borderRadius: 5, objectFit: 'cover', border: '1px solid var(--border)' }} />
+                    <button onClick={() => setInviteLogo('')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-dim)', fontSize: 11.5, fontFamily: 'inherit', padding: 0 }}>{t('settings.removeLogo')}</button>
                   </>
                 ) : (
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 7, border: '1px solid var(--border)', cursor: 'pointer', fontSize: 11.5, fontWeight: 600, color: 'var(--text-dim)' }}>
-                    <IconUpload size={13} /> Upload logo
+                    <IconUpload size={13} /> {t('settings.uploadLogo')}
                     <input type="file" accept="image/*" style={{ display: 'none' }} onChange={onLogoChange} />
                   </label>
                 )}
               </div>
             </Field>
-            <Field label="Support contact" hint="Shown on invite page">
+            <Field label={t('settings.supportContact')} hint={t('settings.shownOnInvitePage')}>
               <TextInput value={inviteSupport} onChange={e => setInviteSupport(e.target.value)} placeholder="support@acme.com" />
             </Field>
 
-            <Field label="Welcome message" hint={`${inviteWelcome.length} / 120 · shown to the invitee`} span>
+            <Field label={t('settings.welcomeMessage')} hint={t('settings.welcomeHint', { count: String(inviteWelcome.length) })} span>
               <TextArea value={inviteWelcome} maxLength={120} rows={2} onChange={e => setInviteWelcome(e.target.value)} placeholder={DEFAULT_WELCOME} />
             </Field>
           </div>
 
           <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 6 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>Generated invite link</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{t('settings.generatedLink')}</div>
               {inviteLink
-                ? <div style={{ fontSize: 11.5, color: 'var(--green)' }}><span style={{ marginRight: 4 }}>●</span>Ready · expires in {inviteExpiry} days</div>
-                : <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>Your invite link is ready to share.</div>}
+                ? <div style={{ fontSize: 11.5, color: 'var(--green)' }}><span style={{ marginRight: 4 }}>●</span>{t('settings.linkReady', { days: expiryText })}</div>
+                : <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{t('settings.linkReadyToShare')}</div>}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <div style={{ flex: 1, minWidth: 0, padding: '9px 11px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, color: inviteLink ? 'var(--accent)' : 'var(--text-faint)', wordBreak: 'break-all' }}>
-                {inviteLink || 'Generate a link to see it here'}
+                {inviteLink || t('settings.generateToSee')}
               </div>
               <button onClick={copyInviteLink} disabled={!inviteLink} style={{ flexShrink: 0, padding: '0 12px', borderRadius: 8, border: '1px solid var(--border)', background: inviteCopied ? 'var(--green-dim)' : 'transparent', color: inviteCopied ? 'var(--green)' : 'var(--text-dim)', cursor: inviteLink ? 'pointer' : 'default', opacity: inviteLink ? 1 : 0.5 }}>
                 {inviteCopied ? <IconCheck size={15} /> : <IconCopy size={15} />}
@@ -937,12 +959,12 @@ export default function SettingsPageClient() {
             </div>
             {inviteError && <div style={{ marginTop: 10, fontSize: 12, color: 'var(--red)' }}><IconAlertCircle size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />{inviteError}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-              {primaryBtn(inviteLoading ? 'Generating…' : 'Generate invite link', () => generateInvite('link'), inviteLoading, <IconUserPlus size={15} />)}
-              {ghostBtn('Copy link', copyInviteLink, <IconCopy size={15} />)}
-              {inviteLink && ghostBtn('Send via email', sendInviteEmail, <IconSend size={15} />)}
+              {primaryBtn(inviteLoading ? t('ak.inviteGenerating') : t('settings.generateLink'), () => generateInvite('link'), inviteLoading, <IconUserPlus size={15} />)}
+              {ghostBtn(t('settings.copyLink'), copyInviteLink, <IconCopy size={15} />)}
+              {inviteLink && ghostBtn(t('settings.sendViaEmail'), sendInviteEmail, <IconSend size={15} />)}
               {inviteLink
-                ? <a href={inviteLink} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>{ghostBtn('Preview onboarding page', () => {}, <IconExternalLink size={15} />)}</a>
-                : ghostBtn('Preview onboarding page', () => {}, <IconExternalLink size={15} />)}
+                ? <a href={inviteLink} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none' }}>{ghostBtn(t('settings.previewOnboarding'), () => {}, <IconExternalLink size={15} />)}</a>
+                : ghostBtn(t('settings.previewOnboarding'), () => {}, <IconExternalLink size={15} />)}
             </div>
           </div>
         </SettingsCard>
@@ -953,38 +975,38 @@ export default function SettingsPageClient() {
 
         <GeoSettingsCard />
 
-        <SettingsCard title="Onboarding experience" subtitle="Control how invitees experience the onboarding page.">
+        <SettingsCard title={t('settings.onboardingTitle')} subtitle={t('settings.onboardingSub')}>
           <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr 1fr' : 'repeat(2, auto) 1fr 1fr 1fr', gap: 16, alignItems: 'start' }}>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-bright)', marginBottom: 8 }}>QR code</div>
-              <Toggle on={obQr} onChange={setObQr} onLabel="Enabled" offLabel="Disabled" />
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-bright)', marginBottom: 8 }}>{t('settings.qrCode')}</div>
+              <Toggle on={obQr} onChange={setObQr} onLabel={t('settings.enabled')} offLabel={t('settings.disabled')} />
             </div>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-bright)', marginBottom: 8 }}>Show manual setup</div>
-              <Toggle on={obManual} onChange={setObManual} onLabel="Shown" offLabel="Hidden" />
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-bright)', marginBottom: 8 }}>{t('settings.showManual')}</div>
+              <Toggle on={obManual} onChange={setObManual} onLabel={t('settings.shown')} offLabel={t('settings.hidden')} />
             </div>
-            <Field label="Default device tab" hint="Initial tab on load">
+            <Field label={t('settings.defaultTab')} hint={t('settings.defaultTabHint')}>
               <Select value={obDefaultTab} onChange={setObDefaultTab} options={TAB_OPTS} />
             </Field>
-            <Field label="Expired invite handling" hint="What invitees see">
-              <Select value={obExpired} onChange={setObExpired} options={EXPIRED_OPTS} />
+            <Field label={t('settings.expiredHandling')} hint={t('settings.whatInviteesSee')}>
+              <Select value={obExpired} onChange={setObExpired} options={keyedOptions(t, EXPIRED_OPTS)} />
             </Field>
-            <Field label="Revoked invite handling" hint="What invitees see">
-              <Select value={obRevoked} onChange={setObRevoked} options={REVOKED_OPTS} />
+            <Field label={t('settings.revokedHandling')} hint={t('settings.whatInviteesSee')}>
+              <Select value={obRevoked} onChange={setObRevoked} options={keyedOptions(t, REVOKED_OPTS)} />
             </Field>
           </div>
         </SettingsCard>
 
-        <SettingsCard title="Invite policy summary" subtitle="This is the policy that will be applied to users created with this invite.">
+        <SettingsCard title={t('settings.summaryTitle')} subtitle={t('settings.summarySub')}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
             {[
-              { Icon: IconUser,     label: 'User in group', value: inviteGroup || 'Ungrouped' },
-              { Icon: IconRosetteDiscountCheck, label: 'Access profile', value: profileLabel(inviteProfile) },
-              { Icon: IconShieldLock, label: 'Security posture', value: postureLabel(invitePosture) },
-              { Icon: IconLock,     label: 'Security policy', value: policyLabel(invitePolicy) },
-              { Icon: IconDevices,  label: 'Device policy', value: deviceLabel(inviteDevice) },
-              { Icon: IconCalendar, label: 'Expires in',    value: `${inviteExpiry} days` },
-              { Icon: IconGauge,    label: 'Traffic limit', value: inviteTraffic === '0' ? 'No limit' : `${inviteTraffic} GB / device` },
+              { Icon: IconUser,     label: t('settings.userInGroup'), value: inviteGroup || 'Ungrouped' },
+              { Icon: IconRosetteDiscountCheck, label: t('settings.accessProfile'), value: profileLabel(inviteProfile) },
+              { Icon: IconShieldLock, label: t('ak.posture'), value: keyedLabel(t, POSTURE_OPTS, invitePosture) },
+              { Icon: IconLock,     label: t('invite.securityPolicy'), value: keyedLabel(t, POLICY_OPTS, invitePolicy) },
+              { Icon: IconDevices,  label: t('settings.devicePolicy'), value: deviceLabel(inviteDevice) },
+              { Icon: IconCalendar, label: t('settings.expiresIn'),    value: expiryText },
+              { Icon: IconGauge,    label: t('invite.trafficLimit'), value: inviteTraffic === '0' ? t('settings.noLimit') : t('settings.gbPerDevice', { n: inviteTraffic }) },
             ].map((s) => (
               <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px', borderRadius: 10, background: 'color-mix(in srgb, var(--surface-hover) 70%, transparent)', border: '1px solid var(--border-subtle)', minWidth: 0 }}>
                 <div style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, background: 'var(--surface)', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
@@ -999,7 +1021,7 @@ export default function SettingsPageClient() {
           </div>
           <div style={{ marginTop: 12, fontSize: 11.5, color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
             <IconAlertCircle size={13} style={{ color: 'var(--text-faint)' }} />
-            Users will be created with these settings and can be further restricted by Security Policy.
+            {t('settings.summaryNote')}
           </div>
         </SettingsCard>
       </div>
@@ -1012,13 +1034,13 @@ export default function SettingsPageClient() {
   const securityTab = (
     <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1.4fr 1fr', gap: 18, alignItems: 'start' }}>
       <SettingsCard
-        title="Security policy"
-        subtitle="SSH brute-force protection via fail2ban."
-        action={<span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20, background: mode === 'permanent-deny' ? 'var(--red-dim)' : 'var(--green-dim)', border: `1px solid ${mode === 'permanent-deny' ? 'color-mix(in srgb, var(--red) 30%, transparent)' : 'color-mix(in srgb, var(--green) 30%, transparent)'}`, color: mode === 'permanent-deny' ? 'var(--red)' : 'var(--green)' }}>{mode === 'permanent-deny' ? 'Permanent Deny' : 'Temporary Ban'}</span>}
+        title={t('invite.securityPolicy')}
+        subtitle={t('settings.securitySub')}
+        action={<span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20, background: mode === 'permanent-deny' ? 'var(--red-dim)' : 'var(--green-dim)', border: `1px solid ${mode === 'permanent-deny' ? 'color-mix(in srgb, var(--red) 30%, transparent)' : 'color-mix(in srgb, var(--green) 30%, transparent)'}`, color: mode === 'permanent-deny' ? 'var(--red)' : 'var(--green)' }}>{mode === 'permanent-deny' ? t('settings.modePermanentDeny') : t('settings.modeTempBan')}</span>}
       >
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--text-dim)', marginBottom: 10 }}>Protection mode</div>
+        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase', color: 'var(--text-dim)', marginBottom: 10 }}>{t('settings.protectionMode')}</div>
         <div style={{ display: 'flex', borderRadius: 9, overflow: 'hidden', border: '1px solid var(--border)', marginBottom: 20 }}>
-          {([['temp-ban', 'Temporary Ban', <IconShield key="s" size={17} stroke={1.8} />], ['permanent-deny', 'Permanent Deny', <IconLock key="l" size={17} stroke={1.8} />]] as const).map(([target, label, icon]) => {
+          {([['temp-ban', t('settings.modeTempBan'), <IconShield key="s" size={17} stroke={1.8} />], ['permanent-deny', t('settings.modePermanentDeny'), <IconLock key="l" size={17} stroke={1.8} />]] as const).map(([target, label, icon]) => {
             const active = mode === target;
             const danger = target === 'permanent-deny';
             return (
@@ -1030,30 +1052,30 @@ export default function SettingsPageClient() {
         {form && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr 1fr', gap: 18, marginBottom: 20 }}>
-              <PolicySlider label="Failed login threshold" description="Attempts before action" recommended="5" value={form.attemptThreshold} min={1} max={20} unit="attempts" onChange={v => setForm({ ...form, attemptThreshold: v })} />
-              <PolicySlider label="Detection window" description="Time window to count" recommended="10 min" value={form.attemptWindowMinutes} min={1} max={60} unit="min" onChange={v => setForm({ ...form, attemptWindowMinutes: v })} />
+              <PolicySlider label={t('settings.loginThreshold')} description={t('settings.loginThresholdDesc')} recommended="5" value={form.attemptThreshold} min={1} max={20} unit={t('settings.unitAttempts')} onChange={v => setForm({ ...form, attemptThreshold: v })} />
+              <PolicySlider label={t('settings.detectionWindow')} description={t('settings.detectionWindowDesc')} recommended={`10 ${t('settings.unitMin')}`} value={form.attemptWindowMinutes} min={1} max={60} unit={t('settings.unitMin')} onChange={v => setForm({ ...form, attemptWindowMinutes: v })} />
               <div style={{ opacity: mode === 'permanent-deny' ? 0.4 : 1, pointerEvents: mode === 'permanent-deny' ? 'none' : 'auto' }}>
-                <PolicySlider label="Temporary ban duration" description="How long to block" recommended="7 days" value={form.tempBanDays} min={1} max={30} unit="days" onChange={v => setForm({ ...form, tempBanDays: v })} />
+                <PolicySlider label={t('settings.banDuration')} description={t('settings.banDurationDesc')} recommended={daysText(t, 7)} value={form.tempBanDays} min={1} max={30} unit={t('settings.unitDays')} onChange={v => setForm({ ...form, tempBanDays: v })} />
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 14, marginBottom: mode === 'permanent-deny' ? 8 : 20, opacity: mode === 'permanent-deny' ? 0.4 : 1, pointerEvents: mode === 'permanent-deny' ? 'none' : 'auto' }}>
-              <Field label="Escalation rule" hint="Promote to permanent block">
-                <Select value={String(form.tempBanCountBeforeEscalation)} onChange={v => setForm({ ...form, tempBanCountBeforeEscalation: Number(v) })} options={[1, 2, 3, 4, 5].map(n => ({ value: String(n), label: `Escalate after ${n} ban${n === 1 ? '' : 's'}` }))} />
+              <Field label={t('settings.escalationRule')} hint={t('settings.escalationRuleHint')}>
+                <Select value={String(form.tempBanCountBeforeEscalation)} onChange={v => setForm({ ...form, tempBanCountBeforeEscalation: Number(v) })} options={[1, 2, 3, 4, 5].map(n => ({ value: String(n), label: t(n === 1 ? 'settings.escalateAfterOne' : 'settings.escalateAfterMany', { n: String(n) }) }))} />
               </Field>
-              <Field label="Repeat-offender window" hint="Window for counting bans">
-                <Select value={String(form.repeatWindowDays)} onChange={v => setForm({ ...form, repeatWindowDays: Number(v) })} options={[7, 14, 30, 60, 90].map(n => ({ value: String(n), label: `${n} days` }))} />
+              <Field label={t('settings.repeatOffenderWindow')} hint={t('settings.repeatWindowHint')}>
+                <Select value={String(form.repeatWindowDays)} onChange={v => setForm({ ...form, repeatWindowDays: Number(v) })} options={[7, 14, 30, 60, 90].map(n => ({ value: String(n), label: daysText(t, n) }))} />
               </Field>
             </div>
             {mode === 'permanent-deny' && (
               <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <IconAlertCircle size={13} />Ban duration and escalation don&apos;t apply in Permanent Deny mode — first offense is permanent.
+                <IconAlertCircle size={13} />{t('settings.permanentNote')}
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-subtle)', paddingTop: 16, gap: 8 }}>
               <button onClick={() => { if (thresholds) setForm(thresholds); }} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-dim)', fontSize: 12, fontWeight: 600 }}>
-                <IconRefresh size={14} stroke={1.9} />Reset to defaults
+                <IconRefresh size={14} stroke={1.9} />{t('settings.resetToDefaults')}
               </button>
-              {primaryBtn(thresholdSaving ? 'Saving…' : 'Save security policy', saveThresholds, thresholdSaving, <IconLock size={14} stroke={1.9} />)}
+              {primaryBtn(thresholdSaving ? t('settings.saving') : t('settings.saveSecurityPolicy'), saveThresholds, thresholdSaving, <IconLock size={14} stroke={1.9} />)}
             </div>
           </>
         )}
@@ -1070,7 +1092,7 @@ export default function SettingsPageClient() {
   // ── Tab: Preferences ───────────────────────────────────────────────────────
   const preferencesTab = (
     <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '1fr 1fr', gap: 18, alignItems: 'start' }}>
-      <SettingsCard title="Appearance" subtitle="Console theme for this browser.">
+      <SettingsCard title={t('settings.appearance')} subtitle={t('settings.appearanceSub')}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
           <IconDeviceDesktop size={28} stroke={1.5} style={{ color: 'var(--accent)' }} />
           <div style={{ width: 38, height: 38, borderRadius: '50%', border: '1px solid var(--border)', background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--amber)' }}>
@@ -1079,20 +1101,16 @@ export default function SettingsPageClient() {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {(['dark', 'light'] as const).map(code => (
-            <button key={code} onClick={() => setTheme(code)} style={{ padding: '8px 22px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--border)', background: theme === code ? 'var(--accent)' : 'transparent', color: theme === code ? '#fff' : 'var(--text-dim)' }}>{code === 'dark' ? 'Dark' : 'Light'}</button>
+            <button key={code} onClick={() => setTheme(code)} style={{ padding: '8px 22px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--border)', background: theme === code ? 'var(--accent)' : 'transparent', color: theme === code ? '#fff' : 'var(--text-dim)' }}>{code === 'dark' ? t('settings.dark') : t('settings.light')}</button>
           ))}
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Language" subtitle="Console display language.">
+      <SettingsCard title={t('settings.language')} subtitle={t('settings.languageSub')}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
           <IconWorld size={28} stroke={1.5} style={{ color: 'var(--accent)' }} />
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {([{ code: 'en', label: 'English' }, { code: 'ru', label: 'Русский' }, { code: 'es', label: 'Español' }, { code: 'pt', label: 'Português' }] as const).map(({ code, label }) => (
-            <button key={code} onClick={() => setLang(code)} style={{ padding: '7px 14px', borderRadius: 7, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, border: '1px solid var(--border)', background: lang === code ? 'var(--accent)' : 'transparent', color: lang === code ? '#fff' : 'var(--text-dim)' }}>{label}</button>
-          ))}
-        </div>
+        <LanguageSelect />
       </SettingsCard>
     </div>
   );
@@ -1106,13 +1124,13 @@ export default function SettingsPageClient() {
       <div style={sysCardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <IconDatabase size={24} stroke={1.6} style={{ color: 'var(--accent)' }} />
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>Backups</div>
-          <span style={{ marginLeft: 'auto', fontSize: 9.5, fontWeight: 800, padding: '2px 7px', borderRadius: 4, background: 'var(--surface-hover)', color: 'var(--text-dim)', border: '1px solid var(--border)' }}>ADMIN</span>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>{t('settings.backups')}</div>
+          <span style={{ marginLeft: 'auto', fontSize: 9.5, fontWeight: 800, padding: '2px 7px', borderRadius: 4, background: 'var(--surface-hover)', color: 'var(--text-dim)', border: '1px solid var(--border)' }}>{t('settings.adminBadge').toUpperCase()}</span>
         </div>
-        <div style={sysDescStyle}>Export a snapshot of keys, policy, and settings — or import one to restore state.</div>
+        <div style={sysDescStyle}>{t('settings.backupsCardDesc')}</div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <a href={apiUrl('/api/backup')} style={{ textDecoration: 'none', flex: 1 }}><span style={fullGhost}>Export</span></a>
-          <button onClick={openImport} style={{ ...ghostStyle, flex: 1 }}>Import</button>
+          <a href={apiUrl('/api/backup')} style={{ textDecoration: 'none', flex: 1 }}><span style={fullGhost}>{t('header.export')}</span></a>
+          <button onClick={openImport} style={{ ...ghostStyle, flex: 1 }}>{t('header.import')}</button>
         </div>
         <input ref={fileInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={async e => { const file = e.target.files?.[0]; if (file) await importBackup(file); e.currentTarget.value = ''; }} />
       </div>
@@ -1120,19 +1138,22 @@ export default function SettingsPageClient() {
       <div style={sysCardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <IconKey size={24} stroke={1.6} style={{ color: 'var(--accent)' }} />
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>Access &amp; keys</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>{t('settings.accessKeys')}</div>
         </div>
-        <div style={sysDescStyle}>Signed in as <strong style={{ color: 'var(--text-bright)' }}>{session?.user?.displayName || session?.user?.username || '—'}</strong> ({session?.user?.role ?? 'unknown'}). Manage operator access and keys.</div>
-        <a href={apiUrl('/keys')} style={{ textDecoration: 'none' }}><span style={fullGhost}>Manage access<IconChevronRight size={14} /></span></a>
+        <div style={sysDescStyle}>{fillNodes(t('settings.signedInAs'), {
+          name: <strong style={{ color: 'var(--text-bright)' }}>{session?.user?.displayName || session?.user?.username || '—'}</strong>,
+          role: session?.user?.role ?? t('settings.roleUnknown'),
+        })}</div>
+        <a href={apiUrl('/keys')} style={{ textDecoration: 'none' }}><span style={fullGhost}>{t('settings.manageAccess')}<IconChevronRight size={14} /></span></a>
       </div>
 
       <div style={sysCardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <IconDatabaseImport size={24} stroke={1.6} style={{ color: 'var(--accent)' }} />
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>Restore</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)' }}>{t('settings.restoreTitle')}</div>
         </div>
-        <div style={sysDescStyle}>Restore from a backup file. Importing overwrites current state — existing keys and policy are replaced.</div>
-        <button onClick={openImport} style={fullGhost}><IconRefresh size={14} />Restore system</button>
+        <div style={sysDescStyle}>{t('settings.restoreDesc')}</div>
+        <button onClick={openImport} style={fullGhost}><IconRefresh size={14} />{t('settings.restoreSystem')}</button>
       </div>
     </div>
   );
@@ -1143,14 +1164,14 @@ export default function SettingsPageClient() {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-bright)', margin: 0, marginBottom: 5 }}>{t('settings.pageTitle')}</h1>
-          <p style={{ fontSize: 13, color: 'var(--text-dim)', margin: 0 }}>Configure security, access, and system preferences.</p>
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-bright)', margin: 0, marginBottom: 5 }}>{t('sidebar.navSettings')}</h1>
+          <p style={{ fontSize: 13, color: 'var(--text-dim)', margin: 0 }}>{t('settings.pageIntro')}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
           {session?.user?.role && (
             <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 12px', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text-dim)', background: 'var(--surface)', textTransform: 'capitalize' }}>{session.user.role}</span>
           )}
-          <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 12px', borderRadius: 6, background: mode === 'permanent-deny' ? 'var(--red-dim)' : 'var(--green-dim)', border: `1px solid ${mode === 'permanent-deny' ? 'color-mix(in srgb, var(--red) 35%, transparent)' : 'color-mix(in srgb, var(--green) 35%, transparent)'}`, color: mode === 'permanent-deny' ? 'var(--red)' : 'var(--green)' }}>{mode === 'permanent-deny' ? 'Permanent Deny' : 'Temp Ban'}</span>
+          <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 12px', borderRadius: 6, background: mode === 'permanent-deny' ? 'var(--red-dim)' : 'var(--green-dim)', border: `1px solid ${mode === 'permanent-deny' ? 'color-mix(in srgb, var(--red) 35%, transparent)' : 'color-mix(in srgb, var(--green) 35%, transparent)'}`, color: mode === 'permanent-deny' ? 'var(--red)' : 'var(--green)' }}>{mode === 'permanent-deny' ? t('settings.modePermanentDeny') : t('security.tempBan')}</span>
         </div>
       </div>
 

@@ -3,6 +3,7 @@
 import { useState, Fragment } from 'react';
 import { IconBrandWindows, IconBrandApple, IconBrandAndroid, IconTerminal2, IconExternalLink, IconCheck, IconX, IconMinus, IconQuestionMark } from '@tabler/icons-react';
 import { CLIENT_MATRIX, MATRIX_PROTOCOLS, type SupportTier, type Platform } from '@/lib/client-matrix';
+import { useI18n } from '@/lib/i18n';
 import { PROTOCOL_BY_KEY } from '@/lib/protocol-catalog';
 
 const PLATFORM_META: Record<Platform, { label: string; Icon: React.ComponentType<{ size?: number; stroke?: number }> }> = {
@@ -16,11 +17,12 @@ const PLATFORM_META: Record<Platform, { label: string; Icon: React.ComponentType
 const ALL_PLATFORMS: Platform[] = ['ios', 'android', 'windows', 'mac', 'linux'];
 
 function TierBadge({ tier, note }: { tier: SupportTier; note?: string }) {
+  const { t } = useI18n();
   const cfg: Record<SupportTier, { icon: React.ReactNode; bg: string; color: string; label: string }> = {
-    full:    { icon: <IconCheck size={13} stroke={2.5} />,        bg: 'var(--green-dim)',           color: 'var(--green)',      label: 'Supported' },
-    partial: { icon: <IconMinus size={13} stroke={2.5} />,        bg: 'var(--amber-dim)',           color: 'var(--amber)',      label: 'Partial' },
-    no:      { icon: <IconX size={13} stroke={2.5} />,            bg: 'var(--red-dim)',             color: 'var(--red)',        label: 'Not supported' },
-    unknown: { icon: <IconQuestionMark size={13} stroke={2.5} />, bg: 'rgba(130,140,160,0.12)',     color: 'var(--text-faint)', label: 'Unknown' },
+    full:    { icon: <IconCheck size={13} stroke={2.5} />,        bg: 'var(--green-dim)',           color: 'var(--green)',      label: t('clients.tierFull') },
+    partial: { icon: <IconMinus size={13} stroke={2.5} />,        bg: 'var(--amber-dim)',           color: 'var(--amber)',      label: t('clients.tierPartial') },
+    no:      { icon: <IconX size={13} stroke={2.5} />,            bg: 'var(--red-dim)',             color: 'var(--red)',        label: t('clients.tierNo') },
+    unknown: { icon: <IconQuestionMark size={13} stroke={2.5} />, bg: 'rgba(130,140,160,0.12)',     color: 'var(--text-faint)', label: t('clients.tierUnknown') },
   };
   const { icon, bg, color, label } = cfg[tier];
   return (
@@ -40,9 +42,12 @@ function PlatformChip({ platform, active }: { platform: Platform; active: boolea
 }
 
 export default function ClientsPageClient() {
+  const { t } = useI18n();
   const [filterPlatform, setFilterPlatform] = useState<Platform | 'all'>('all');
   const [filterProto, setFilterProto]       = useState<string>('all');
   const [expandedId, setExpandedId]         = useState<string | null>(null);
+
+  const availLabel = (v: string) => v === 'available' ? t('clients.availAvailable') : v === 'removed' ? t('clients.availRemoved') : v === 'check' ? t('clients.availCheck') : v;
 
   const visibleClients = CLIENT_MATRIX.filter(c =>
     filterPlatform === 'all' || c.platforms.includes(filterPlatform as Platform)
@@ -60,11 +65,10 @@ export default function ClientsPageClient() {
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <div style={{ marginBottom: 20 }}>
         <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-bright)', margin: 0, marginBottom: 4 }}>
-          Client Compatibility
+          {t('clients.title')}
         </h1>
         <p style={{ fontSize: 13, color: 'var(--text-dim)', margin: 0 }}>
-          Which VPN apps support which protocols, per platform. The same matrix drives the invite/onboarding
-          app picker. Availability badges note regional App Store availability — informational only, never used to block a user.
+          {t('clients.intro')}
         </p>
       </div>
 
@@ -72,11 +76,11 @@ export default function ClientsPageClient() {
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 20, alignItems: 'center' }}>
         {/* Platform filter */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Platform</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('clients.platform')}</span>
           {(['all', ...ALL_PLATFORMS] as const).map(p => {
             const active = filterPlatform === p;
             if (p === 'all') return (
-              <button key="all" onClick={() => setFilterPlatform('all')} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: active ? 'var(--accent)' : 'transparent', color: active ? '#fff' : 'var(--text-dim)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>All</button>
+              <button key="all" onClick={() => setFilterPlatform('all')} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: active ? 'var(--accent)' : 'transparent', color: active ? '#fff' : 'var(--text-dim)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{t('clients.all')}</button>
             );
             const { Icon, label } = PLATFORM_META[p];
             return (
@@ -89,13 +93,13 @@ export default function ClientsPageClient() {
 
         {/* Protocol filter */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Protocol</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('clients.protocol')}</span>
           <select
             value={filterProto}
             onChange={e => setFilterProto(e.target.value)}
             style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text-bright)', fontSize: 12, cursor: 'pointer', outline: 'none' }}
           >
-            <option value="all">All protocols</option>
+            <option value="all">{t('clients.allProtocols')}</option>
             {MATRIX_PROTOCOLS.map(pk => (
               <option key={pk} value={pk}>{PROTOCOL_BY_KEY[pk]?.name ?? pk}</option>
             ))}
@@ -105,7 +109,7 @@ export default function ClientsPageClient() {
 
       {/* ── Legend ─────────────────────────────────────────────────────────── */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-        {([['full','Supported'], ['partial','Partial / needs config'], ['no','Not supported'], ['unknown','Untested']] as const).map(([tier, label]) => (
+        {([['full', t('clients.tierFull')], ['partial', t('clients.legendPartial')], ['no', t('clients.tierNo')], ['unknown', t('clients.legendUntested')]] as const).map(([tier, label]) => (
           <div key={tier} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <TierBadge tier={tier as SupportTier} />
             <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{label}</span>
@@ -117,7 +121,7 @@ export default function ClientsPageClient() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {visibleClients.length === 0 && (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-faint)', fontSize: 14 }}>
-            No clients match the current filters.
+            {t('clients.noMatch')}
           </div>
         )}
         {visibleClients.map(client => {
@@ -142,18 +146,18 @@ export default function ClientsPageClient() {
                       <IconExternalLink size={13} stroke={1.8} />
                     </a>
                     {client.recommended && (
-                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--green)', background: 'var(--green-dim)', borderRadius: 4, padding: '1px 6px' }}>★ Recommended</span>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--green)', background: 'var(--green-dim)', borderRadius: 4, padding: '1px 6px' }}>★ {t('security.recommended')}</span>
                     )}
                     {client.availability?.regional && (
                       <span
-                        title={`Regional App Store availability: ${client.availability.regional}`}
+                        title={t('clients.storesTitle', { status: availLabel(client.availability.regional) })}
                         style={{
                           fontSize: 10, fontWeight: 700, borderRadius: 4, padding: '1px 6px',
                           color: client.availability.regional === 'available' ? 'var(--green)' : client.availability.regional === 'removed' ? 'var(--red)' : 'var(--amber)',
                           background: client.availability.regional === 'available' ? 'var(--green-dim)' : client.availability.regional === 'removed' ? 'var(--red-dim)' : 'var(--amber-dim)',
                         }}
                       >
-                        Stores: {client.availability.regional}
+                        {t('clients.stores', { status: availLabel(client.availability.regional) })}
                       </span>
                     )}
                   </div>
@@ -184,7 +188,7 @@ export default function ClientsPageClient() {
                         <Fragment key={pk}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)', whiteSpace: 'nowrap' }}>{proto?.name ?? pk}</span>
-                            <span style={{ fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{proto?.desc}</span>
+                            <span style={{ fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{proto ? t(proto.desc) : ''}</span>
                             {note && <span style={{ fontSize: 11, color: 'var(--amber)', flexShrink: 0 }}>— {note}</span>}
                           </div>
                           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -203,8 +207,8 @@ export default function ClientsPageClient() {
 
       {/* ── Footer note ────────────────────────────────────────────────────── */}
       <div style={{ marginTop: 28, padding: '12px 16px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.6 }}>
-        <strong style={{ color: 'var(--text-bright)' }}>Recommended for most users:</strong> Hiddify or sing-box (all platforms) — both support every protocol and import subscription URLs directly.
-        <strong style={{ color: 'var(--text-bright)' }}> If an app is unavailable in your region:</strong> avoVPN (iOS, currently available, VLESS/VMess), AmneziaWG / WireGuard (config import), and Amnezia VPN are compatible alternatives — do not depend on any single app, since App Store availability changes.
+        <strong style={{ color: 'var(--text-bright)' }}>{t('clients.recoTitle')}</strong> {t('clients.recoText')}
+        <strong style={{ color: 'var(--text-bright)' }}> {t('clients.altTitle')}</strong> {t('clients.altText')}
       </div>
     </div>
   );

@@ -138,6 +138,7 @@ function GroupedBarChart({
 
 // ── SVG donut ─────────────────────────────────────────────────────────────────
 function Donut({ users }: { users: UserStat[] }) {
+  const { t } = useI18n();
   const counts = new Map<string, number>();
   for (const u of users) for (const p of protocolList(u)) counts.set(p, (counts.get(p) ?? 0) + 1);
   const total = [...counts.values()].reduce((s, n) => s + n, 0) || 1;
@@ -167,7 +168,7 @@ function Donut({ users }: { users: UserStat[] }) {
           />
         ))}
         <text x={cx} y={cy - 4} textAnchor="middle" fill="var(--text-bright)" fontSize={16} fontWeight={800}>{total}</text>
-        <text x={cx} y={cy + 12} textAnchor="middle" fill="var(--text-faint)" fontSize={8}>users</text>
+        <text x={cx} y={cy + 12} textAnchor="middle" fill="var(--text-faint)" fontSize={8}>{t('conn.donutUsers')}</text>
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
         {arcs.map(a => (
@@ -177,7 +178,7 @@ function Donut({ users }: { users: UserStat[] }) {
             <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', marginLeft: 'auto', paddingLeft: 4 }}>{a.n}</span>
           </div>
         ))}
-        {slices.length === 0 && <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>No data</span>}
+        {slices.length === 0 && <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('conn.noData')}</span>}
       </div>
     </div>
   );
@@ -185,7 +186,7 @@ function Donut({ users }: { users: UserStat[] }) {
 
 
 export default function ConnectionsPageClient() {
-  const { lang, setLang, t } = useI18n();
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | RowStatus>('all');
   const [groupFilter, setGroupFilter] = useState('all');
@@ -242,8 +243,8 @@ export default function ConnectionsPageClient() {
     .sort((a, b) => b.conns_24h - a.conns_24h)
     .slice(0, 5);
 
-  if (isLoading) return <div style={{ padding: 32, color: 'var(--text-dim)', fontSize: 12 }}>Loading…</div>;
-  if (error || !data) return <div style={{ padding: 32, color: 'var(--red)', fontSize: 12 }}>Failed to load</div>;
+  if (isLoading) return <div style={{ padding: 32, color: 'var(--text-dim)', fontSize: 12 }}>{t('keys.loading')}</div>;
+  if (error || !data) return <div style={{ padding: 32, color: 'var(--red)', fontSize: 12 }}>{t('conn.loadFailed')}</div>;
 
   return (
     <div style={{ padding: '22px 26px' }}>
@@ -257,51 +258,46 @@ export default function ConnectionsPageClient() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 9, color: 'var(--text-faint)', border: '1px solid var(--border-subtle)', borderRadius: 999, padding: '3px 8px' }}>5s / 3s</span>
-          <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden' }}>
-            {(['en', 'ru', 'es', 'pt'] as const).map(c => (
-              <button key={c} onClick={() => setLang(c)} style={{ border: 'none', background: lang === c ? 'var(--accent)' : 'transparent', color: lang === c ? 'var(--bg)' : 'var(--text-dim)', padding: '5px 10px', cursor: 'pointer', fontFamily: 'ui-monospace,monospace', fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>{c}</button>
-            ))}
-          </div>
         </div>
       </header>
 
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 8, marginBottom: 12 }}>
         <KpiCard
-          label="Online now"
-          sub="Active users"
+          label={t('conn.kpiOnlineNow')}
+          sub={t('conn.kpiActiveUsers')}
           value={fmtKpi(liveNow)}
           variant="green"
-          delta={recentCount > 0 ? `${recentCount} recent` : undefined}
+          delta={recentCount > 0 ? t('conn.recentCount', { count: String(recentCount) }) : undefined}
           deltaDir="neutral"
         />
         <KpiCard
-          label="Connections 24h"
-          sub={`peak ${fmtKpi(peakHour)}/h`}
+          label={t('conn.kpiConns24h')}
+          sub={t('conn.peakPerHour', { count: fmtKpi(peakHour) })}
           value={fmtKpi(conns24h)}
           variant="accent"
           delta={connTrend !== null ? `${connTrend > 0 ? '+' : ''}${connTrend.toFixed(1)}%` : undefined}
           deltaDir={connTrend === null ? 'neutral' : connTrend > 0 ? 'up' : 'down'}
         />
         <KpiCard
-          label="Unique IPs"
-          sub="24h window"
+          label={t('conn.uniqueIps')}
+          sub={t('conn.window24h')}
           value={fmtKpi(uniqueIps)}
           variant="accent"
           delta={ipFirst12 > 0 ? `${ipDelta > 0 ? '+' : ''}${ipDelta}` : undefined}
           deltaDir={ipDelta > 0 ? 'up' : ipDelta < 0 ? 'down' : 'neutral'}
         />
         <KpiCard
-          label="Upload"
-          sub="Cumulative"
+          label={t('user.upload')}
+          sub={t('conn.cumulative')}
           value={fmtBytes(totalUp)}
           variant="purple"
           delta=""
           deltaDir="up"
         />
         <KpiCard
-          label="Download"
-          sub="Cumulative"
+          label={t('user.download')}
+          sub={t('conn.cumulative')}
           value={fmtBytes(totalDown)}
           variant="muted"
           delta=""
@@ -309,11 +305,11 @@ export default function ConnectionsPageClient() {
         />
         <Link href="/devices" style={{ textDecoration: 'none' }}>
           <KpiCard
-            label="Review queue"
-            sub="Pending / ISP conflict"
+            label={t('conn.kpiReviewQueue')}
+            sub={t('conn.kpiReviewSub')}
             value={fmtKpi(reviewCount)}
             variant="amber"
-            delta={reviewCount > 0 ? 'needs review' : 'clear'}
+            delta={reviewCount > 0 ? t('conn.needsReview') : t('conn.queueClear')}
             deltaDir={reviewCount > 0 ? 'up' : 'neutral'}
           />
         </Link>
@@ -359,20 +355,20 @@ export default function ConnectionsPageClient() {
 
         {/* Protocols donut */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
-          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 8 }}>Protocols</div>
+          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 8 }}>{t('keys.sectionProtocols')}</div>
           <Donut users={allUsers} />
         </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
-          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 10 }}>Top traffic consumers</div>
+          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 10 }}>{t('conn.topTraffic')}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             {trafficLeaders.map((u) => (
               <MiniBarRow
                 key={u.uuid}
                 label={keyLabel(u)}
-                sub={`${u.traffic ? `↑${fmtBytes(u.traffic.up)} ↓${fmtBytes(u.traffic.down)}` : 'No traffic'} · ${fmtAgo(u.last_seen, t)}`}
+                sub={`${u.traffic ? `↑${fmtBytes(u.traffic.up)} ↓${fmtBytes(u.traffic.down)}` : t('conn.noTraffic')} · ${fmtAgo(u.last_seen, t)}`}
                 value={fmtBytes(u.traffic?.total)}
                 color="#bd93f9"
                 pct={((u.traffic?.total ?? 0) / Math.max(...trafficLeaders.map((x) => x.traffic?.total ?? 0), 1)) * 100}
@@ -382,7 +378,7 @@ export default function ConnectionsPageClient() {
         </div>
 
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 14px' }}>
-          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 10 }}>Connection load by key</div>
+          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)', marginBottom: 10 }}>{t('conn.loadByKey')}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             {connectionLeaders.map((u) => {
               const pending = u.devices?.pending_count ?? 0;
@@ -393,7 +389,7 @@ export default function ConnectionsPageClient() {
                 <MiniBarRow
                   key={u.uuid}
                   label={keyLabel(u)}
-                  sub={`${approved} approved${pending > 0 ? ` · ${pending} pending` : ''}${blocked > 0 ? ` · ${blocked} blocked` : ''}`}
+                  sub={`${t('conn.approvedCount', { count: String(approved) })}${pending > 0 ? ` · ${t('user.pendingShort', { count: String(pending) })}` : ''}${blocked > 0 ? ` · ${t('user.blockedShort', { count: String(blocked) })}` : ''}`}
                   value={fmtKpi(u.conns_24h)}
                   color={tone}
                   pct={(u.conns_24h / Math.max(...connectionLeaders.map((x) => x.conns_24h), 1)) * 100}
@@ -408,13 +404,13 @@ export default function ConnectionsPageClient() {
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
         <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div>
-            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)' }}>Connection inventory</div>
+            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.6, textTransform: 'uppercase', color: 'var(--text-faint)' }}>{t('conn.inventory')}</div>
           </div>
           <button
             onClick={() => setTableOpen((v) => !v)}
             style={{ border: '1px solid var(--border)', background: 'var(--surface-hover)', borderRadius: 6, padding: '5px 9px', color: 'var(--text-dim)', fontSize: 10, cursor: 'pointer' }}
           >
-            {tableOpen ? 'Collapse' : 'Expand'}
+            {tableOpen ? t('sidebar.collapse') : t('sidebar.expand')}
           </button>
         </div>
 
@@ -422,30 +418,30 @@ export default function ConnectionsPageClient() {
           <>
         {/* Filters */}
         <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search key, name, IP…"
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('conn.searchPlaceholder')}
             style={{ flex: '1 1 160px', minWidth: 120, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 10px', color: 'var(--text-bright)', fontSize: 11, outline: 'none' }} />
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as 'all' | RowStatus)}
             style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 9px', color: 'var(--text-bright)', fontSize: 11 }}>
-            <option value="all">All status</option>
-            <option value="online">Online</option>
-            <option value="recent">Recent</option>
-            <option value="offline">Offline</option>
+            <option value="all">{t('conn.allStatus')}</option>
+            <option value="online">{t('user.online')}</option>
+            <option value="recent">{t('conn.statusRecent')}</option>
+            <option value="offline">{t('user.offline')}</option>
           </select>
           <select value={groupFilter} onChange={e => setGroupFilter(e.target.value)}
             style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 9px', color: 'var(--text-bright)', fontSize: 11 }}>
-            <option value="all">All groups</option>
+            <option value="all">{t('keys.allGroups')}</option>
             {groups.map(g => <option key={g} value={g}>{g}</option>)}
           </select>
-          <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-faint)' }}>{rows.length} keys</span>
+          <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--text-faint)' }}>{t('conn.keysCount', { count: String(rows.length) })}</span>
         </div>
 
         {/* Col headers */}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px,1.5fr) minmax(150px,1fr) minmax(180px,1.1fr) minmax(220px,1.35fr) 90px 94px 150px', gap: 10, padding: '6px 12px', fontSize: 8, fontWeight: 800, letterSpacing: 1.4, textTransform: 'uppercase', color: 'var(--text-faint)', borderBottom: '1px solid var(--border-subtle)' }}>
-          <div>Key / identity</div><div>Protocols</div><div>Activity / limits</div><div>Live IPs / networks</div><div>Seen</div><div>Traffic</div><div>Devices / review</div>
+          <div>{t('conn.colKey')}</div><div>{t('keys.sectionProtocols')}</div><div>{t('conn.colActivity')}</div><div>{t('conn.colLiveIps')}</div><div>{t('conn.colSeen')}</div><div>{t('user.traffic')}</div><div>{t('conn.colDevices')}</div>
         </div>
 
         {rows.length === 0
-          ? <div style={{ padding: '20px 12px', fontSize: 12, color: 'var(--text-faint)' }}>No connections match filters.</div>
+          ? <div style={{ padding: '20px 12px', fontSize: 12, color: 'var(--text-faint)' }}>{t('conn.noMatch')}</div>
           : rows.map(u => {
             const protos = protocolList(u);
             const pending = u.devices?.pending_count ?? 0;
@@ -463,8 +459,8 @@ export default function ConnectionsPageClient() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 1 }}>
                     <span style={{ width: 6, height: 6, borderRadius: '50%', background: sc, boxShadow: u.status === 'online' ? `0 0 5px ${sc}` : 'none', flexShrink: 0 }} />
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-bright)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{keyLabel(u)}</span>
-                    {u.meta?.isOwner && <span style={{ fontSize: 7, color: 'var(--accent)', border: '1px solid var(--accent-dim)', padding: '1px 3px', borderRadius: 999, flexShrink: 0 }}>OWNER</span>}
-                    {u.meta?.disabled && <span style={{ fontSize: 7, color: 'var(--red)', border: '1px solid var(--red-dim)', padding: '1px 3px', borderRadius: 999, flexShrink: 0 }}>DISABLED</span>}
+                    {u.meta?.isOwner && <span style={{ fontSize: 7, color: 'var(--accent)', border: '1px solid var(--accent-dim)', padding: '1px 3px', borderRadius: 999, flexShrink: 0 }}>{t('user.owner')}</span>}
+                    {u.meta?.disabled && <span style={{ fontSize: 7, color: 'var(--red)', border: '1px solid var(--red-dim)', padding: '1px 3px', borderRadius: 999, flexShrink: 0 }}>{t('conn.badgeDisabled')}</span>}
                   </div>
                   <div style={{ fontSize: 9, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {u.uuid.slice(0, 8)} · {u.email}{u.meta?.detectedClient ? ` · ${u.meta.detectedClient}` : ''}
@@ -478,21 +474,21 @@ export default function ConnectionsPageClient() {
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 10, color: 'var(--text-bright)', fontWeight: 700 }}>
-                    {fmtKpi(u.conns_24h)} conns · {u.sessions.length} sessions
+                    {t('conn.connsSessions', { conns: fmtKpi(u.conns_24h), sessions: String(u.sessions.length) })}
                   </div>
                   <div style={{ fontSize: 9, color: deviceTone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {live}{limit > 0 ? `/${limit}` : ''} live IPs{u.deviceEstimate?.ispConflict ? ' · ISP conflict' : ''}{u.expired ? ` · ${u.expiredReason}` : ''}
+                    {t('conn.liveIps', { count: `${live}${limit > 0 ? `/${limit}` : ''}` })}{u.deviceEstimate?.ispConflict ? ` · ${t('conn.ispConflict')}` : ''}{u.expired ? ` · ${u.expiredReason}` : ''}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
                   {(u.ips ?? []).length > 0 ? u.ips.slice(0, 2).map((ip, idx) => (
                     <div key={`${ip.ip}-${idx}`} title={`${ip.ip} · ${ip.label} · ${ip.isp || ''}`} style={{ fontSize: 9, fontFamily: 'monospace', color: 'var(--text-bright)', border: '1px solid var(--border)', borderRadius: 8, padding: '3px 6px', whiteSpace: 'nowrap', minWidth: 0 }}>
                       <div>{ip.flag} {ip.ip}</div>
-                      <div style={{ fontSize: 8, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{ip.isp || ip.label || 'Unknown'}</div>
+                      <div style={{ fontSize: 8, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{ip.isp || ip.label || t('threat.unknown')}</div>
                     </div>
                   )) : <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>—</span>}
                   {(u.ips ?? []).length > 2 && <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>+{u.ips.length - 2}</span>}
-                  {topDomain && <span style={{ fontSize: 8, color: 'var(--text-faint)', width: '100%' }}>top: {topDomain}</span>}
+                  {topDomain && <span style={{ fontSize: 8, color: 'var(--text-faint)', width: '100%' }}>{t('conn.topDomain', { domain: topDomain })}</span>}
                 </div>
                 <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{fmtAgo(u.last_seen, t)}</div>
                 <div style={{ fontSize: 10, color: '#bd93f9' }}>
@@ -506,7 +502,7 @@ export default function ConnectionsPageClient() {
                     {blocked > 0 && <span style={{ color: 'var(--red)' }}> {blocked}✗</span>}
                   </div>
                   <div style={{ color: 'var(--text-faint)' }}>
-                    {limit > 0 ? `limit ${limit}` : 'no limit'}
+                    {limit > 0 ? t('conn.limitN', { limit: String(limit) }) : t('conn.noLimit')}
                   </div>
                 </div>
               </div>
@@ -514,7 +510,7 @@ export default function ConnectionsPageClient() {
           })}
 
         <div style={{ padding: '6px 12px', fontSize: 9, color: 'var(--text-faint)', borderTop: '1px solid var(--border-subtle)' }}>
-          TCP sockets + Xray log · 5s / 3s refresh
+          {t('conn.footer')}
         </div>
           </>
         )}

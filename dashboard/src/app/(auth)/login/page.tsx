@@ -4,6 +4,8 @@ import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiUrl } from '@/lib/api-path';
+import { useI18n } from '@/lib/i18n';
+import { LanguageSelect } from '@/components/LanguageSelect';
 
 const inputStyle: React.CSSProperties = {
   width: '100%', background: '#0a0f18',
@@ -14,6 +16,7 @@ const inputStyle: React.CSSProperties = {
 
 export default function LoginPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -41,7 +44,7 @@ export default function LoginPage() {
         body: JSON.stringify({ username, password }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(body.error ?? 'Login failed'); return; }
+      if (!res.ok) { setError(body.error ?? t('login.failed')); return; }
       window.location.replace((process.env.NEXT_PUBLIC_BASE_PATH ?? '/v3') + '/');
     } catch (err) {
       setError(String(err));
@@ -61,9 +64,12 @@ export default function LoginPage() {
             style={{ width: '100%', height: 'auto', display: 'block', objectFit: 'contain' }}
           />
         </div>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2.4, textTransform: 'uppercase', color: '#00d4ff', marginBottom: 10 }}>Archie Access</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2.4, textTransform: 'uppercase', color: '#00d4ff' }}>{t('login.heading')}</div>
+          <LanguageSelect style={{ background: '#0a0f18', color: '#eef3f8', border: '1px solid rgba(74,108,149,0.3)' }} />
+        </div>
         <div style={{ fontSize: 13, lineHeight: 1.6, color: 'rgba(214,225,239,0.78)', marginBottom: 18 }}>
-          Sign in to access the VPN operations dashboard.
+          {t('login.intro')}
         </div>
 
         {error && (
@@ -72,10 +78,10 @@ export default function LoginPage() {
           </div>
         )}
 
-        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>Username</label>
+        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>{t('login.username')}</label>
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" style={inputStyle} />
 
-        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>Password</label>
+        <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>{t('login.password')}</label>
         <div style={{ position: 'relative', marginBottom: 18 }}>
           <input
             type={showPassword ? 'text' : 'password'}
@@ -87,7 +93,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={() => setShowPassword(s => !s)}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
             style={{
               position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
               background: 'none', border: 'none', cursor: 'pointer',
@@ -113,7 +119,7 @@ export default function LoginPage() {
         </div>
 
         <button type="submit" disabled={submitting} style={{ width: '100%', border: 'none', borderRadius: 8, padding: '11px 14px', background: submitting ? 'rgba(0,212,255,0.45)' : '#00d4ff', color: '#041019', fontSize: 13, fontWeight: 800, cursor: submitting ? 'wait' : 'pointer' }}>
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting ? t('login.signingIn') : t('login.signIn')}
         </button>
       </form>
     </div>

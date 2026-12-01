@@ -27,7 +27,7 @@ function modeTone(mode?: ProtectionMode) {
 }
 
 export default function Topbar() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const { data } = useSWR<{ mode: ProtectionMode }>(
     apiUrl('/api/security-mode'),
     fetchJson,
@@ -52,17 +52,6 @@ export default function Topbar() {
       borderBottom: '1px solid var(--border)',
       backdropFilter: 'blur(12px)',
     }}>
-      {/* Language switcher */}
-      <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden' }}>
-        {(['en', 'ru', 'es', 'pt'] as const).map(l => (
-          <button key={l} onClick={() => setLang(l)} style={{
-            background: lang === l ? 'var(--accent)' : 'transparent',
-            color: lang === l ? 'var(--bg)' : 'var(--text-dim)',
-            border: 'none', padding: '5px 9px', fontFamily: 'inherit',
-            fontSize: 10, fontWeight: 700, cursor: 'pointer', textTransform: 'uppercase',
-          }}>{l.toUpperCase()}</button>
-        ))}
-      </div>
 
       <Link
         href="/settings"

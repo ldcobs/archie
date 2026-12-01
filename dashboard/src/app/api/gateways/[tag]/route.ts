@@ -31,3 +31,25 @@ export async function DELETE(
     return NextResponse.json({ ok: false, error: String(err) }, { status: 502 });
   }
 }
+
+export async function PUT(
+  req: NextRequest,
+  { params }: { params: Promise<{ tag: string }> }
+) {
+  const auth = requireApiRole(req, 'operator');
+  if ('response' in auth) return auth.response;
+
+  const { tag } = await params;
+  try {
+    const payload = await req.json();
+    const r = await fetch(`${VPN_API}/vpn-api/gateways/${tag}/update`, {
+      method: 'POST',
+      headers: vpnHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const body = await r.json().catch(() => ({ ok: false }));
+    return NextResponse.json(body, { status: r.status });
+  } catch (err) {
+    return NextResponse.json({ ok: false, error: String(err) }, { status: 502 });
+  }
+}

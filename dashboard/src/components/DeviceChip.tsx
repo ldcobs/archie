@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { apiUrl } from '@/lib/api-path';
 import type { IpInfo } from '@/lib/types';
+import { useI18n } from '@/lib/i18n';
 
 export type DeviceStatus = 'approved' | 'pending' | 'blocked';
 
@@ -24,6 +25,7 @@ export function DeviceChip({
   email: string;
   onDone: () => void;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; openUp: boolean } | null>(null);
@@ -151,7 +153,7 @@ export function DeviceChip({
                 <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 3, fontWeight: 600,
                   background: (ip as { mobile?: boolean }).mobile ? 'var(--amber-dim)' : 'var(--green-dim)',
                   color: (ip as { mobile?: boolean }).mobile ? 'var(--amber)' : 'var(--green)' }}>
-                  {(ip as { mobile?: boolean }).mobile ? 'mobile' : 'wifi'}
+                  {(ip as { mobile?: boolean }).mobile ? t('ak.devMobile') : t('ak.devWifi')}
                 </span>
               </div>
             )}
@@ -160,16 +162,16 @@ export function DeviceChip({
           {/* Actions */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {status === 'pending' && <>
-              <ActionBtn label="✓  Approve" color="var(--green)" disabled={busy} onClick={() => act('approve')} />
-              <ActionBtn label="✗  Reject"  color="var(--red)" disabled={busy} onClick={() => act('reject')} />
+              <ActionBtn label={`✓  ${t('device.approve')}`} color="var(--green)" disabled={busy} onClick={() => act('approve')} />
+              <ActionBtn label={`✗  ${t('device.reject')}`} color="var(--red)" disabled={busy} onClick={() => act('reject')} />
             </>}
             {status === 'blocked' && (
-              <ActionBtn label="↩  Unblock" color="var(--amber)" disabled={busy} onClick={() => act('unblock')} />
+              <ActionBtn label={`↩  ${t('blocked.unblock')}`} color="var(--amber)" disabled={busy} onClick={() => act('unblock')} />
             )}
             {status === 'approved' && (
-              <ActionBtn label="✗  Remove"  color="var(--red)" disabled={busy} onClick={() => act('reject')} />
+              <ActionBtn label={`✗  ${t('modal.remove')}`} color="var(--red)" disabled={busy} onClick={() => act('reject')} />
             )}
-            <ActionBtn label="✕  Close" color="var(--text-faint)" disabled={busy} onClick={() => setOpen(false)} />
+            <ActionBtn label={`✕  ${t('modal.close')}`} color="var(--text-faint)" disabled={busy} onClick={() => setOpen(false)} />
           </div>
         </div>,
         document.body

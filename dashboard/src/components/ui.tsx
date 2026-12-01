@@ -1,5 +1,6 @@
 'use client';
 import type { IpInfo, ReputationResult } from '@/lib/types';
+import { useI18n } from '@/lib/i18n';
 
 // ── Time helpers ──────────────────────────────────────────────────────────────
 
@@ -233,6 +234,7 @@ export function MultiLineChart({
   h?: number;
   legend?: boolean;
 }) {
+  const { t } = useI18n();
   const W = 600;
   const PT = 8, PR = 4, PB = 18, PL = 30;
   const cw = W - PL - PR, ch = h - PT - PB;
@@ -282,7 +284,7 @@ export function MultiLineChart({
 
         {tickHours.map(hAgo => (
           <text key={hAgo} x={xOf(hAgo)} y={h - 2} textAnchor="middle" fontSize={7} fill="var(--axis-text-2)">
-            {hAgo === 0 ? 'now' : `${hAgo}h`}
+            {hAgo === 0 ? t('time.now') : `${hAgo}h`}
           </text>
         ))}
 

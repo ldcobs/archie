@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { BASE_PATH, apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
+import { LanguageSelect } from '@/components/LanguageSelect';
 import { useTheme } from '@/lib/theme-client';
 import { useGlobalSSE } from '@/lib/use-sse';
 import {
@@ -227,6 +228,13 @@ export default function Sidebar() {
         ))}
       </nav>
 
+      {/* Language — here so every page has it */}
+      {!collapsed && (
+        <div style={{ padding: '6px 5px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
+          <LanguageSelect style={{ width: '100%', background: 'var(--surface-hover)', fontSize: 11 }} />
+        </div>
+      )}
+
       {/* Session user + logout */}
       <div style={{ padding: '6px 5px 4px', borderTop: '1px solid var(--border)', flexShrink: 0 }}>
         {collapsed ? (
@@ -284,7 +292,7 @@ export default function Sidebar() {
         {/* Theme toggle */}
         <button
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={theme === 'dark' ? t('sidebar.themeLight') : t('sidebar.themeDark')}
           style={{
             width: 32, height: 32, flexShrink: 0,
             background: 'var(--surface-hover)',

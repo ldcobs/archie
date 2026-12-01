@@ -52,6 +52,8 @@ import { apiUrl, BASE_PATH } from '@/lib/api-path';
 import type { InvitePageData, InvitePageState } from '@/lib/invite-tokens';
 import { ACCESS_PROFILES, detectProfile } from '@/lib/access-profiles';
 import { clientSupportsAny, inviteClientDefs } from '@/lib/client-matrix';
+import { useI18n, type Lang } from '@/lib/i18n';
+import { LanguageSelect } from '@/components/LanguageSelect';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -110,18 +112,21 @@ function getProtocolRoles(protocols: string[]): RoleEntry[] {
   return result;
 }
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const DATE_LOCALE: Record<Lang, string> = { en: 'en-GB', ru: 'ru-RU', es: 'es', pt: 'pt-BR' };
+
+function fmtDate(iso: string, lang: Lang) {
+  return new Date(iso).toLocaleDateString(DATE_LOCALE[lang], { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
 function StatusBadge({ state }: { state: InvitePageState }) {
+  const { t } = useI18n();
   const cfg = {
-    active:  { color: '#22e66b', bg: 'rgba(34,230,107,0.12)',  label: 'Active'       },
-    pending: { color: '#00d4ff', bg: 'rgba(0,212,255,0.10)',   label: 'Pending setup' },
-    expired: { color: '#f0a500', bg: 'rgba(240,165,0,0.12)',   label: 'Expired'      },
-    revoked: { color: '#ff625a', bg: 'rgba(255,98,90,0.12)',   label: 'Revoked'      },
+    active:  { color: '#22e66b', bg: 'rgba(34,230,107,0.12)',  label: t('invite.statusActive')  },
+    pending: { color: '#00d4ff', bg: 'rgba(0,212,255,0.10)',   label: t('invite.statusPending') },
+    expired: { color: '#f0a500', bg: 'rgba(240,165,0,0.12)',   label: t('invite.statusExpired') },
+    revoked: { color: '#ff625a', bg: 'rgba(255,98,90,0.12)',   label: t('invite.statusRevoked') },
   }[state];
   return (
     <span style={{ padding: '3px 11px', borderRadius: 20, fontSize: 12, fontWeight: 700, background: cfg.bg, color: cfg.color, letterSpacing: 0.2 }}>
@@ -155,7 +160,8 @@ function copyText(text: string): Promise<void> {
   });
 }
 
-function CopyBtn({ text, label = 'Copy subscription link' }: { text: string; label?: string }) {
+function CopyBtn({ text, label }: { text: string; label: string }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -163,22 +169,23 @@ function CopyBtn({ text, label = 'Copy subscription link' }: { text: string; lab
       style={{ width: '100%', padding: '11px 0', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: copied ? 'var(--green)' : 'var(--text-dim)', fontWeight: 600, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 8, fontFamily: 'inherit', transition: 'color 0.15s' }}
     >
       {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
-      {copied ? 'Copied!' : label}
+      {copied ? t('invite.copied') : label}
     </button>
   );
 }
 
 function QrBlock({ token, active, clientName, mode }: { token: string; active: boolean; clientName: string; mode?: 'direct' | 'wireguard' }) {
+  const { t } = useI18n();
   const src = active ? apiUrl(`/api/invite/qr/${token}${mode ? `?mode=${mode}` : ''}`) : null;
   return (
     <div style={{ padding: '20px 20px 8px', textAlign: 'center' }}>
       <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 12, fontWeight: 500 }}>
-        Scan with {clientName} to import your access
+        {t('invite.scanWith', { client: clientName })}
       </div>
       <div style={{ position: 'relative', display: 'inline-block', borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border)', background: '#0a0a0f' }}>
         {src
           ? // eslint-disable-next-line @next/next/no-img-element
-            <img src={src} alt="Subscription QR code" width={220} height={220} style={{ display: 'block' }} />
+            <img src={src} alt={t('invite.qrAlt')} width={220} height={220} style={{ display: 'block' }} />
           : <div style={{ width: 220, height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <IconKey size={48} style={{ color: 'rgba(255,255,255,0.08)' }} />
             </div>
@@ -194,6 +201,7 @@ function QrBlock({ token, active, clientName, mode }: { token: string; active: b
 }
 
 function SetupPanel({ platform, data, client }: { platform: Platform; data: InvitePageData; client: string }) {
+  const { t } = useI18n();
   const [manualOpen, setManualOpen] = useState(false);
   const clientDef = CLIENT_DEFS[client] ?? CLIENT_DEFS.hiddify;
   const isDirect = clientDef.linkMode === 'direct' && !!data.directLink;
@@ -202,7 +210,7 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
   // If this client doesn't support the selected platform, fall back gracefully
   const { app, appUrl, steps } = platformData ?? (Object.values(clientDef.platforms).find(Boolean) as NonNullable<typeof platformData>);
   const roles = getProtocolRoles(data.protocols ?? ['vless-reality']);
-  const platformLabel = PLATFORM_TABS.find(t => t.id === platform)?.label ?? platform;
+  const platformLabel = PLATFORM_TABS.find(tab => tab.id === platform)?.label ?? platform;
   // Prefer the operator-selected profile id; fall back to detecting it from the protocol set.
   const activeProfile = data.profile ?? detectProfile(data.protocols ?? []);
 
@@ -211,14 +219,14 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
       {/* Setup steps */}
       <div style={{ padding: '20px 22px', borderBottom: '1px solid var(--border)' }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-bright)', marginBottom: 4 }}>
-          Setup instructions for {platformLabel}
+          {t('invite.setupFor', { platform: platformLabel })}
         </div>
         {!platformData && (
           <div style={{ fontSize: 12, color: 'var(--amber)', marginBottom: 12 }}>
-            {clientDef.name} is not available for {platformLabel}. Showing alternative steps.
+            {t('invite.notAvailable', { client: clientDef.name, platform: platformLabel })}
           </div>
         )}
-        <div style={{ fontSize: 12.5, color: 'var(--text-faint)', marginBottom: 16 }}>Using {clientDef.name}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--text-faint)', marginBottom: 16 }}>{t('invite.using', { client: clientDef.name })}</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
           {steps.map((step, i) => (
             <div key={i} style={{ display: 'flex', gap: 14, paddingBottom: i < steps.length - 1 ? 16 : 0, marginBottom: i < steps.length - 1 ? 16 : 0, borderBottom: i < steps.length - 1 ? '1px solid var(--border-subtle)' : 'none' }}>
@@ -226,21 +234,21 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
                 {i + 1}
               </div>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-bright)', lineHeight: 1.35 }}>{step.title}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5, marginTop: 3 }}>{step.desc}</div>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-bright)', lineHeight: 1.35 }}>{t(step.title)}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5, marginTop: 3 }}>{t(step.desc)}</div>
               </div>
             </div>
           ))}
         </div>
         <a href={appUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 14, fontSize: 12, color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
-          <IconExternalLink size={13} /> Download {app}
+          <IconExternalLink size={13} /> {t('invite.download', { app })}
         </a>
       </div>
 
       {/* Protocol preset chips — same names as the admin setup panel */}
       <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)' }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 10 }}>
-          Protocol Preset
+          {t('invite.presetTitle')}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
           {PRESETS.map(p => {
@@ -266,11 +274,11 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
         </div>
         {!PRESETS.find(p => activeProfile === p.id) && (
           <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-faint)' }}>
-            Custom: {(data.protocols ?? []).map(k => PROTO_NAMES[k] ?? k).join(' · ')}
+            {t('invite.custom', { list: (data.protocols ?? []).map(k => PROTO_NAMES[k] ?? k).join(' · ') })}
           </div>
         )}
         <div style={{ marginTop: 8, fontSize: 10.5, color: 'var(--text-faint)' }}>
-          Assigned by your administrator. Contact them to request changes.
+          {t('invite.assignedBy')}
         </div>
       </div>
 
@@ -282,7 +290,7 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
             style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-dim)', fontFamily: 'inherit', borderTop: 'none' }}
           >
             <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-bright)' }}>
-              Manual setup <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-dim)' }}>(advanced users)</span>
+              {t('invite.manual')} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-dim)' }}>{t('invite.manualAdvanced')}</span>
             </span>
             {manualOpen ? <IconChevronUp size={16} color="var(--text-dim)" /> : <IconChevronDown size={16} color="var(--text-dim)" />}
           </button>
@@ -290,24 +298,24 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
             <div style={{ paddingBottom: 22 }}>
               {isWg ? (
                 <>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>WireGuard config</div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{t('invite.wgConfig')}</div>
                   <a href={data.wgConfigUrl} download style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
-                    <IconDownload size={14} /> Download .conf
+                    <IconDownload size={14} /> {t('invite.downloadConf')}
                   </a>
                 </>
               ) : isDirect ? (
                 <>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>Connection link</div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{t('invite.connLink')}</div>
                   <div style={{ padding: '9px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--text-bright)', wordBreak: 'break-all', marginBottom: 8 }}>
                     {data.directLink}
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1.5 }}>
-                    Copy this and paste it into {clientDef.name} → “Insert key” / “Add from clipboard”.
+                    {t('invite.pasteHint', { client: clientDef.name })}
                   </div>
                 </>
               ) : (
                 <>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>Subscription URL</div>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>{t('invite.subUrl')}</div>
                   <div style={{ padding: '9px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 11, color: 'var(--text-bright)', wordBreak: 'break-all', marginBottom: 12 }}>
                     {data.subUrl}
                   </div>
@@ -330,6 +338,7 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
 }
 
 function PendingSetup({ token, welcome }: { token: string; welcome?: string }) {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -344,10 +353,10 @@ function PendingSetup({ token, welcome }: { token: string; welcome?: string }) {
         body: JSON.stringify({ token, email: name.trim().toLowerCase() }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? 'Something went wrong.'); return; }
+      if (!res.ok) { setError(data.error ?? t('invite.fallbackError')); return; }
       window.location.reload();
     } catch {
-      setError('Network error — please try again.');
+      setError(t('invite.networkRetry'));
     } finally {
       setLoading(false);
     }
@@ -358,25 +367,25 @@ function PendingSetup({ token, welcome }: { token: string; welcome?: string }) {
       <div style={{ width: 60, height: 60, borderRadius: 18, background: 'rgba(0,212,255,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
         <IconShield size={30} color="var(--accent)" />
       </div>
-      <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 8 }}>Activate your invite</div>
+      <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 8 }}>{t('invite.activateTitle')}</div>
       <div style={{ fontSize: 13.5, color: 'var(--text-dim)', marginBottom: 32, lineHeight: 1.6 }}>
-        {welcome ? <>{welcome}<br /></> : <>Choose a username to set up your personal VPN key.<br /></>}
-        This takes just a few seconds.
+        {welcome ? <>{welcome}<br /></> : <>{t('invite.chooseUsername')}<br /></>}
+        {t('invite.fewSeconds')}
       </div>
       <form onSubmit={handleSubmit} style={{ maxWidth: 340, margin: '0 auto', textAlign: 'left' }}>
         <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 7, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-          Username
+          {t('login.username')}
         </label>
         <input
           value={name} onChange={e => setName(e.target.value)}
-          placeholder="e.g. sofia" required pattern="[a-z0-9_-]+"
-          title="Letters, numbers, hyphens and underscores only"
+          placeholder={t('invite.usernameExample')} required pattern="[a-z0-9_-]+"
+          title={t('invite.usernameRule')}
           style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border)', borderRadius: 9, padding: '11px 14px', color: 'var(--text-bright)', fontSize: 14, outline: 'none', boxSizing: 'border-box', marginBottom: 6 }}
         />
-        <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 18 }}>Letters, numbers, hyphens, underscores — no spaces.</div>
+        <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 18 }}>{t('invite.usernameHint')}</div>
         {error && <div style={{ fontSize: 12.5, color: 'var(--red)', marginBottom: 14, padding: '8px 12px', background: 'var(--red-dim)', borderRadius: 8 }}>{error}</div>}
         <button type="submit" disabled={loading} style={{ width: '100%', padding: '13px 0', borderRadius: 10, border: 'none', background: 'var(--accent)', color: '#000', fontWeight: 800, fontSize: 14, cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: 'inherit' }}>
-          {loading ? <><IconLoader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Setting up…</> : 'Get my VPN key →'}
+          {loading ? <><IconLoader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> {t('invite.settingUp')}</> : t('invite.getKey')}
           <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
         </button>
       </form>
@@ -385,14 +394,15 @@ function PendingSetup({ token, welcome }: { token: string; welcome?: string }) {
 }
 
 function LockedState({ state, data }: { state: 'expired' | 'revoked'; data: InvitePageData }) {
+  const { t, lang } = useI18n();
   const isExpired = state === 'expired';
   const color    = isExpired ? 'var(--amber)' : 'var(--red)';
   const dimColor = isExpired ? 'var(--amber-dim)' : 'var(--red-dim)';
   const Icon     = isExpired ? IconAlertTriangle : IconShieldOff;
-  const title    = isExpired ? 'Invite expired' : 'Access revoked';
-  const msg      = isExpired
-    ? `This invite expired on ${data.expiresAt ? fmtDate(data.expiresAt) : 'an earlier date'}. Contact your administrator for a new invite.`
-    : 'Your access key has been revoked by your administrator. New connections are blocked.';
+  const title    = isExpired ? t('invite.expiredTitle') : t('invite.revokedTitle');
+  const msg      = !isExpired ? t('invite.revokedMsg')
+    : data.expiresAt ? t('invite.expiredMsg', { date: fmtDate(data.expiresAt, lang) })
+    : t('invite.expiredMsgNoDate');
 
   return (
     <div style={{ maxWidth: 440, width: '100%', boxSizing: 'border-box', margin: '60px auto', padding: '0 20px' }}>
@@ -410,7 +420,7 @@ function LockedState({ state, data }: { state: 'expired' | 'revoked'; data: Invi
             </div>
             <div style={{ position: 'absolute', inset: 0, backdropFilter: 'blur(8px)', background: 'rgba(8,14,25,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <span style={{ fontSize: 11, fontWeight: 800, color, letterSpacing: 1, padding: '5px 12px', borderRadius: 6, background: dimColor }}>
-                {isExpired ? 'EXPIRED' : 'REVOKED'}
+                {isExpired ? t('invite.expiredBadge') : t('invite.revokedBadge')}
               </span>
             </div>
           </div>
@@ -420,7 +430,7 @@ function LockedState({ state, data }: { state: 'expired' | 'revoked'; data: Invi
               : 'mailto:support'}
             style={{ display: 'inline-block', padding: '10px 24px', borderRadius: 9, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'none' }}
           >
-            Contact support
+            {t('invite.contactSupport')}
           </a>
         </div>
       </div>
@@ -434,8 +444,9 @@ const SANS = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, 
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export function InvitePageClient({ token }: { token: string }) {
+  const { t, lang } = useI18n();
   const [data,         setData]         = useState<InvitePageData | null>(null);
-  const [loadError,    setLoadError]    = useState('');
+  const [loadError,    setLoadError]    = useState<'' | 'invalid' | 'network'>('');
   const [platform,     setPlatform]     = useState<Platform>('ios');
   const [summaryOpen,  setSummaryOpen]  = useState(true);
   const [clientChoice, setClientChoice] = useState<string | null>(null);
@@ -445,17 +456,17 @@ export function InvitePageClient({ token }: { token: string }) {
   // so this must not claim "Secure invite" over plain HTTP.
   const [isSecure,     setIsSecure]     = useState(false);
   const [lastUpdated,  setLastUpdated]  = useState<Date | null>(null);
-  const [ageLabel,     setAgeLabel]     = useState('just now');
+  const [ageMins,      setAgeMins]      = useState(0);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch(apiUrl(`/api/invite/page/${token}`));
-      if (!res.ok) { setLoadError('This invite link is invalid.'); return; }
+      if (!res.ok) { setLoadError('invalid'); return; }
       setData(await res.json());
       setLastUpdated(new Date());
-      setAgeLabel('just now');
+      setAgeMins(0);
     } catch {
-      setLoadError('Network error — please check your connection.');
+      setLoadError('network');
     }
   }, [token]);
 
@@ -479,10 +490,7 @@ export function InvitePageClient({ token }: { token: string }) {
   // Age label — updated via interval, Date.now() never called during render
   useEffect(() => {
     if (!lastUpdated) return;
-    const tick = () => {
-      const mins = Math.round((Date.now() - lastUpdated.getTime()) / 60000);
-      setAgeLabel(mins < 1 ? 'just now' : `${mins} minute${mins === 1 ? '' : 's'} ago`);
-    };
+    const tick = () => setAgeMins(Math.round((Date.now() - lastUpdated.getTime()) / 60000));
     const id = setInterval(tick, 30_000);
     return () => clearInterval(id);
   }, [lastUpdated]);
@@ -506,8 +514,8 @@ export function InvitePageClient({ token }: { token: string }) {
         <div style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--red-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
           <IconShieldOff size={26} color="var(--red)" />
         </div>
-        <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-bright)', marginBottom: 8 }}>Invalid invite</div>
-        <div style={{ fontSize: 13.5, color: 'var(--text-dim)', lineHeight: 1.6 }}>{loadError}</div>
+        <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-bright)', marginBottom: 8 }}>{t('invite.invalidTitle')}</div>
+        <div style={{ fontSize: 13.5, color: 'var(--text-dim)', lineHeight: 1.6 }}>{loadError === 'invalid' ? t('invite.invalidLink') : t('invite.networkCheck')}</div>
       </div>
     </div>
   );
@@ -542,7 +550,8 @@ export function InvitePageClient({ token }: { token: string }) {
   const wgMode       = activeDef.linkMode === 'wireguard' && !!data.wgConfigUrl;
   const directMode   = activeDef.linkMode === 'direct' && !!data.directLink;
   const shareLink    = directMode ? data.directLink : data.subUrl;
-  const linkLabel    = directMode ? 'Copy VPN link' : 'Copy subscription link';
+  const linkLabel    = directMode ? t('invite.copyVpn') : t('invite.copySub');
+  const ageLabel     = ageMins < 1 ? t('invite.justNow') : t('invite.minAgo', { n: String(ageMins) });
   const supportHref = data.supportContact
     ? (/^https?:\/\//.test(data.supportContact) ? data.supportContact : `mailto:${data.supportContact}`)
     : 'mailto:support';
@@ -566,13 +575,14 @@ export function InvitePageClient({ token }: { token: string }) {
         )}
       </div>
       {/* Right actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, flexShrink: 0 }}>
+        <LanguageSelect style={{ fontFamily: SANS, maxWidth: isMobile ? 110 : undefined }} />
         <a href={supportHref} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: 'var(--text-dim)', textDecoration: 'none', fontWeight: 500 }}>
-          Support <IconExternalLink size={13} />
+          {t('invite.support')} <IconExternalLink size={13} />
         </a>
         {!locked && isSecure && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 13px', borderRadius: 8, border: '1px solid rgba(34,230,107,0.35)', background: 'rgba(34,230,107,0.08)', color: '#22e66b', fontSize: 12, fontWeight: 700 }}>
-            <IconLock size={13} /> Secure invite
+          <div title={t('invite.secure')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: isMobile ? '5px 8px' : '5px 13px', borderRadius: 8, border: '1px solid rgba(34,230,107,0.35)', background: 'rgba(34,230,107,0.08)', color: '#22e66b', fontSize: 12, fontWeight: 700 }}>
+            <IconLock size={13} /> {!isMobile && t('invite.secure')}
           </div>
         )}
       </div>
@@ -583,7 +593,7 @@ export function InvitePageClient({ token }: { token: string }) {
 
   const footer = (
     <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: 'var(--text-faint)', textAlign: 'center' }}>
-      <IconLock size={13} style={{ flexShrink: 0 }} /> <span>Invite is encrypted and tied to your access policy</span>
+      <IconLock size={13} style={{ flexShrink: 0 }} /> <span>{t('invite.footer')}</span>
     </div>
   );
 
@@ -621,16 +631,16 @@ export function InvitePageClient({ token }: { token: string }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 26, flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h1 style={{ margin: 0, fontSize: isMobile ? 22 : 28, fontWeight: 800, color: 'var(--text-bright)', letterSpacing: -0.5, marginBottom: 6, fontFamily: SANS }}>
-              Set up your VPN access
+              {t('invite.title')}
             </h1>
             <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-dim)', lineHeight: 1.55 }}>
-              {data.welcomeMessage || 'Follow the steps for your device to install and connect securely.'}<br />
-              This invite is encrypted and tied to your access policy.
+              {data.welcomeMessage || t('invite.followSteps')}<br />
+              {t('invite.encryptedLine')}
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-faint)', flexShrink: 0 }}>
-            {lastUpdated && <span>Last updated {ageLabel}</span>}
-            <button onClick={load} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: 'var(--text-faint)', display: 'flex', lineHeight: 1 }}>
+            {lastUpdated && <span>{t('invite.lastUpdated', { when: ageLabel })}</span>}
+            <button onClick={load} aria-label={t('invite.refresh')} title={t('invite.refresh')} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, color: 'var(--text-faint)', display: 'flex', lineHeight: 1 }}>
               <IconRefresh size={14} />
             </button>
           </div>
@@ -647,7 +657,7 @@ export function InvitePageClient({ token }: { token: string }) {
               onClick={() => isMobile && setSummaryOpen(o => !o)}
               style={{ padding: '14px 20px', borderBottom: summaryOpen ? '1px solid var(--border)' : 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: isMobile ? 'pointer' : 'default' }}
             >
-              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>Access summary</span>
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{t('invite.summary')}</span>
               {isMobile && (summaryOpen ? <IconChevronUp size={16} color="var(--text-faint)" /> : <IconChevronDown size={16} color="var(--text-faint)" />)}
             </div>
 
@@ -655,21 +665,21 @@ export function InvitePageClient({ token }: { token: string }) {
               <div>
                 {[
                   data.group
-                    ? { Icon: IconUsers,     label: 'Assigned group',  value: data.group }
+                    ? { Icon: IconUsers,     label: t('invite.group'),  value: data.group }
                     : null,
-                  { Icon: IconUser,     label: 'User name',      value: data.displayName ?? data.email },
-                  { Icon: IconKey,      label: 'Key status',     value: <StatusBadge state={data.state} /> },
+                  { Icon: IconUser,     label: t('invite.userName'),      value: data.displayName ?? data.email },
+                  { Icon: IconKey,      label: t('invite.keyStatus'),     value: <StatusBadge state={data.state} /> },
                   data.expiresAt
-                    ? { Icon: IconCalendar,  label: 'Expiration',      value: fmtDate(data.expiresAt) }
+                    ? { Icon: IconCalendar,  label: t('invite.expiration'),      value: fmtDate(data.expiresAt, lang) }
                     : null,
                   data.trafficLimitGB
-                    ? { Icon: IconGauge,     label: 'Traffic limit',   value: `${data.trafficLimitGB} GB / month` }
+                    ? { Icon: IconGauge,     label: t('invite.trafficLimit'),   value: t('invite.trafficValue', { n: String(data.trafficLimitGB) }) }
                     : null,
                   data.connectionLimit
-                    ? { Icon: IconDevices,   label: 'Device limit',    value: `${data.connectionLimit} device${data.connectionLimit === 1 ? '' : 's'}` }
+                    ? { Icon: IconDevices,   label: t('invite.deviceLimit'),    value: data.connectionLimit === 1 ? t('invite.deviceOne') : t('invite.deviceMany', { n: String(data.connectionLimit) }) }
                     : null,
                   data.posture
-                    ? { Icon: IconShield, label: 'Device posture',
+                    ? { Icon: IconShield, label: t('invite.posture'),
                         value: (
                           <span style={{ fontSize: 13, fontWeight: 700, color: POSTURE_COLOR[data.posture.preset] ?? 'var(--text-bright)', textAlign: 'right' }} title={data.posture.blurb}>
                             {data.posture.label}
@@ -678,7 +688,7 @@ export function InvitePageClient({ token }: { token: string }) {
                         ) }
                     : null,
                   data.securityPolicy
-                    ? { Icon: IconLock, label: 'Security policy',
+                    ? { Icon: IconLock, label: t('invite.securityPolicy'),
                         value: (
                           <span style={{ fontSize: 13, fontWeight: 700, color: data.securityPolicy.mode === 'permanent-deny' ? 'var(--red)' : 'var(--green)' }}>
                             {data.securityPolicy.label}
@@ -717,7 +727,7 @@ export function InvitePageClient({ token }: { token: string }) {
                   download
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '12px 0', borderRadius: 10, border: 'none', background: '#3b82f6', color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxSizing: 'border-box' }}
                 >
-                  <IconDownload size={16} /> Download WireGuard config (.conf)
+                  <IconDownload size={16} /> {t('invite.downloadWg')}
                 </a>
               )}
               {/* Subscription clients have a working install deep link. Direct clients
@@ -728,13 +738,13 @@ export function InvitePageClient({ token }: { token: string }) {
                   href={activeDef.deepLink.replace('$URL', encodeURIComponent(shareLink))}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', padding: '12px 0', borderRadius: 10, border: 'none', background: '#3b82f6', color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxSizing: 'border-box' }}
                 >
-                  <IconExternalLink size={16} /> Open in {activeDef.name}
+                  <IconExternalLink size={16} /> {t('invite.openIn', { client: activeDef.name })}
                 </a>
               )}
               {!wgMode && shareLink && <CopyBtn text={shareLink} label={linkLabel} />}
               {!wgMode && directMode && (
                 <div style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1.6, marginTop: 8, textAlign: 'center' }}>
-                  Open {clientName} → <strong style={{ color: 'var(--text-dim)' }}>Insert key</strong>, paste the link (or scan the QR above).
+                  {t('invite.directHintBefore', { client: clientName })} <strong style={{ color: 'var(--text-dim)' }}>Insert key</strong>{t('invite.directHintAfter')}
                 </div>
               )}
               {/* WireGuard config is available to anyone whose profile includes it,
@@ -745,13 +755,13 @@ export function InvitePageClient({ token }: { token: string }) {
                   download
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', padding: '10px 0', marginTop: 8, borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', fontWeight: 600, fontSize: 13, textDecoration: 'none', boxSizing: 'border-box' }}
                 >
-                  <IconDownload size={15} /> Download WireGuard config (.conf)
+                  <IconDownload size={15} /> {t('invite.downloadWg')}
                 </a>
               )}
               <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 14, padding: '10px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 9 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-faint)', flexShrink: 0, marginTop: 1 }}>ⓘ</span>
                 <span style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1.6 }}>
-                  Installing on multiple devices? This invite can be used on additional devices if your access policy allows it.
+                  {t('invite.multiDevice')}
                 </span>
               </div>
             </div>
@@ -789,14 +799,14 @@ export function InvitePageClient({ token }: { token: string }) {
                 Operator may pin one; the invitee can still switch if they want. */}
             <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>VPN app</span>
+                <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>{t('invite.vpnApp')}</span>
                 <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{clientName}</span>
                 {availableClients.length > 1 && (
                   <button
                     onClick={() => setPickerOpen(o => !o)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 'auto', padding: '4px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: SANS, fontSize: 12, fontWeight: 600, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)' }}
                   >
-                    {pickerOpen ? 'Done' : `Change app (${availableClients.length})`}
+                    {pickerOpen ? t('invite.done') : t('invite.changeApp', { n: String(availableClients.length) })}
                     {pickerOpen ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
                   </button>
                 )}
@@ -804,7 +814,7 @@ export function InvitePageClient({ token }: { token: string }) {
               {pickerOpen && (
                 <>
                   <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 10 }}>
-                    {availableClients.length} app{availableClients.length === 1 ? '' : 's'} for {PLATFORM_TABS.find(t => t.id === platform)?.label ?? platform}:
+                    {t('invite.appsFor', { n: String(availableClients.length), platform: PLATFORM_TABS.find(tab => tab.id === platform)?.label ?? platform })}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                     {availableClients.map(key => {

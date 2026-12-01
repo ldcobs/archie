@@ -51,7 +51,7 @@ function statusDot(s: UserStat) {
 type SortKey = 'name' | 'traffic' | 'last_seen' | 'status';
 
 export default function KeysPageClient() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [accounts, setAccounts] = useState<Omit<AuthUserRecord, 'passwordHash' | 'passwordSalt'>[]>([]);
   const [role, setRole] = useState<AuthRole | null>(null);
@@ -125,27 +125,6 @@ export default function KeysPageClient() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <div style={{ display: 'flex', border: '1px solid rgba(84,112,151,0.28)', borderRadius: 7, overflow: 'hidden' }}>
-                {(['en', 'ru', 'es', 'pt'] as const).map((choice) => (
-                  <button
-                    key={choice}
-                    onClick={() => setLang(choice)}
-                    style={{
-                      border: 'none',
-                      background: lang === choice ? '#09d6ff' : 'transparent',
-                      padding: '7px 10px',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      fontSize: 11,
-                      fontWeight: 800,
-                      color: lang === choice ? '#000' : 'rgba(168,184,209,0.72)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {choice}
-                  </button>
-                ))}
-              </div>
               <button onClick={() => setPanel({ type: 'newkey' })} style={btnStyle('#00d4ff', '#041019')}>{t('keys.newKey')}</button>
               {isOwner && <button onClick={() => setPanel({ type: 'newaccount' })} style={btnStyle('rgba(180,195,215,0.12)', 'rgba(180,195,215,0.8)', true)}>{t('keys.newSystemUser')}</button>}
             </div>
