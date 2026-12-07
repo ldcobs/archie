@@ -10,8 +10,17 @@ def test_xray_unit_runs_confdir():
     assert "[Unit]" in unit
     assert "ExecStart=/usr/local/bin/xray run -confdir /usr/local/etc/xray" in unit
     assert "ExecStartPre=/usr/local/bin/xray run -test" in unit
-    assert "Restart=on-failure" in unit
     assert "WantedBy=multi-user.target" in unit
+
+
+def test_xray_unit_restarts_after_a_clean_stop():
+    # The API applies a configuration by stopping the Xray process; systemd
+    # must start it again, also when the process exits cleanly.
+    lines = gen_systemd.build_xray_unit().splitlines()
+    assert "Restart=always" in lines
+    assert "Restart=on-failure" not in lines
+    assert "RestartSec=1" in lines
+    assert "RestartPreventExitStatus=23" in lines
 
 
 def test_xray_unit_binds_privileged_port():

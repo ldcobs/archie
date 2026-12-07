@@ -33,7 +33,14 @@ def build_xray_unit() -> str:
     lines.append("ExecStart=/usr/local/bin/xray run -confdir /usr/local/etc/xray")
     lines.append("ExecReload=/usr/local/bin/xray run -test -confdir /usr/local/etc/xray")
     lines.append("ExecReload=/bin/kill -HUP $MAINPID")
-    lines.append("Restart=on-failure")
+    # The API runs in a container and cannot call systemctl. It applies a new
+    # configuration by stopping the Xray process and relies on systemd to
+    # start it again, so a clean exit must restart too ("on-failure" left Xray
+    # stopped after a gateway change or a restart request). A stop through
+    # systemctl is still a stop. Exit status 23 is a configuration Xray cannot
+    # load; restarting on it would loop.
+    lines.append("Restart=always")
+    lines.append("RestartSec=1")
     lines.append("RestartPreventExitStatus=23")
     lines.append("LimitNPROC=10000")
     lines.append("LimitNOFILE=1000000")

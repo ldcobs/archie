@@ -3,6 +3,45 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.13 — 2026-12-07
+
+**Languages, working gateways, and a fix that keeps the VPN engine running
+after a restart request. Upgrading is recommended for every install.**
+
+Fixed:
+
+- **The VPN engine (Xray) starts again after the dashboard restarts it.** On
+  an installed server a restart asked for by Archie — from the Telegram bot,
+  or by a gateway change — could leave Xray stopped until someone started it
+  by hand. The Xray service now restarts after every stop Archie asks for.
+  Applied on install and on upgrade.
+- **Gateways can be added, edited and assigned.** In earlier releases these
+  actions always answered "Invalid JSON", so the Gateways page could not
+  create anything.
+- **The Xray configuration keeps its file permissions when Archie rewrites
+  it.** Where Xray runs as another user it could no longer read the file on
+  its next restart.
+- **A failed restart is reported as failed**, and the previous configuration
+  is put back. Before, Archie could report "healthy" while Xray was down.
+- **Security page: the "Repeat offenders" card shows a real number** — the
+  addresses banned more than once in the current ban log (about a week). It
+  used to show a fixed number.
+
+New:
+
+- **Four languages on every page:** English, Russian, Spanish and Brazilian
+  Portuguese. One language chooser sits at the bottom of the menu and on the
+  sign-in, set-up and invite pages. With nothing chosen, Archie follows the
+  browser's language. The translations have not yet been reviewed by native
+  readers; corrections are welcome.
+- **Gateways page reworked:** live status for each gateway, a connection
+  test, its settings shown and editable, and the keys that use a gateway are
+  chosen in the gateway form. One save restarts Xray once.
+
+Upgrade note: run the new installer with `--upgrade` and the same mode as the
+original install. Keys, users and settings are kept; expect a short
+interruption while the services restart.
+
 ## v0.1.12 — 2026-11-29
 
 **Security hardening release. Upgrading is recommended for every install.**

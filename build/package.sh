@@ -10,7 +10,7 @@
 #  then hard-fails if any known-internal file is present, so the dev repo can
 #  never leak into a release.
 #
-#  Usage:  build/package.sh [VERSION]      (default: 0.1.12, or $VERSION)
+#  Usage:  build/package.sh [VERSION]      (default: 0.1.13, or $VERSION)
 #  Output: dist/archie-<version>.tgz  +  dist/archie-<version>.tgz.sha256
 # =============================================================================
 
@@ -19,7 +19,7 @@ set -Eeuo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-VERSION="${1:-${VERSION:-0.1.12}}"
+VERSION="${1:-${VERSION:-0.1.13}}"
 NAME="archie-$VERSION"
 STAGE="build/.stage/$NAME"
 DIST="dist"
@@ -44,6 +44,7 @@ rsync -a \
   --exclude 'tsconfig.tsbuildinfo' --exclude '*.log' --exclude '.DS_Store' \
   --exclude '.*/' \
   --exclude 'CHECKPOINT*' --exclude '.env.local' --exclude '.env.local.example' \
+  --include '/README.md' --exclude '/*.md' \
   dashboard/ "$STAGE/dashboard/"
 
 # ── 3. api control plane — source only (no runtime state/logs) ───────────────
@@ -73,6 +74,9 @@ FORBIDDEN=$(find "$STAGE" \( \
   -o -path '*/design/*' -o -path '*/docs/*' -o -path '*/backups/*' \
   -o -path '*/fixtures/*' \
   \) -print 2>/dev/null || true)
+# the dashboard folder ships one top-level note only (its README); the dev
+# server writes others there
+FORBIDDEN+=$(find "$STAGE/dashboard" -maxdepth 1 -name '*.md' ! -name 'README.md' -print 2>/dev/null || true)
 if [[ -n "$FORBIDDEN" ]]; then
   c_no "internal files found in the package — aborting:"; echo "$FORBIDDEN" >&2
   exit 1
