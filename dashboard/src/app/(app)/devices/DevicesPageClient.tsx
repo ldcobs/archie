@@ -218,10 +218,10 @@ function FlowTable({ flows, proto, empty }: { flows: ConnFlow[]; proto: string; 
       {flows.map((f, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: FLOW_GRID, gap: 8, padding: '4px 14px 4px 40px', borderTop: '1px solid var(--border-subtle)', fontFamily: 'monospace', fontSize: 11, minWidth: 540 }}>
           <span style={{ color: 'var(--text-faint)' }}>{fmtTs(f.ts)}</span>
-          <span style={{ color: 'var(--text-bright)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.ip}:{f.sport}</span>
+          <span style={{ color: f.ip ? 'var(--text-bright)' : 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.ip ? `${f.ip}:${f.sport}` : t('devices.srcProxied')}</span>
           <span style={{ color: 'var(--text-faint)' }}>→</span>
           <span style={{ color: 'var(--accent)', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${f.host}${f.dport ? ':' + f.dport : ''}`}>{f.host}{f.dport ? <span style={{ color: 'var(--text-faint)' }}>:{f.dport}</span> : null}</span>
-          <span style={{ color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{proto}</span>
+          <span style={{ color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.via ?? proto}</span>
         </div>
       ))}
     </div>

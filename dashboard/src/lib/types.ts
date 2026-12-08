@@ -87,10 +87,11 @@ export interface Session {
 // ── Connection flow (Zeek vpn.log-style, from the xray access log) ──────────────
 export interface ConnFlow {
   ts: string;     // ISO timestamp of the connection
-  ip: string;     // source IP (id.orig_h / client_ip)
+  ip: string;     // source IP (id.orig_h / client_ip); '' when it came through the server's own proxy
   sport: number;  // source port (id.orig_p)
   host: string;   // tunneled destination host / SNI (id.resp_h / sni)
   dport: string;  // destination port (id.resp_p), '' if unknown
+  via?: string;   // inbound this connection came in on (e.g. vless-reality), when the log names it
 }
 
 // ── Device counting ───────────────────────────────────────────────────────────

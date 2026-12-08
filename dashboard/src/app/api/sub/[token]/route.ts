@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { listAllClients as listClients, protocolUri } from '@/lib/xray-config';
 import { serverConfig } from '@/lib/server-config';
 import { loadMeta, patchMeta } from '@/lib/user-meta';
-import { toClashYaml, toSingBoxJson } from '@/lib/sub-formats';
+import { stableProtocols, toClashYaml, toSingBoxJson } from '@/lib/sub-formats';
 import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
+import { currentPin, pinRing, profileMode } from '@/lib/route-pin';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,7 +53,7 @@ export async function GET(
 ) {
   const { token } = await params;
   const uuid = token;
-  const format = new URL(req.url).searchParams.get('format') ?? 'raw';
+  const query = new URL(req.url).searchParams;
 
   const clients = listClients();
   const metaStore = loadMeta();
@@ -76,6 +77,13 @@ export async function GET(
 
   // Log subscription fetch
   const ua = req.headers.get('user-agent') ?? '';
+
+  // "format=stable" / "pick=stable": every route once, in a fixed order, with
+  // a rule that moves on only when a route fails. For apps that follow a rule
+  // sent in the profile; the common ones do not.
+  const asked = query.get('format') ?? 'raw';
+  const stable = asked === 'stable' || query.get('pick') === 'stable';
+  const format = asked === 'stable' ? 'singbox' : asked;
   if (meta) {
     patchMeta(uuid, {
       lastSubFetch:     new Date().toISOString(),
@@ -89,8 +97,24 @@ export async function GET(
     ? `${meta.displayName} - ${serverConfig.brandName}`
     : `${client.email} - ${serverConfig.brandName}`;
 
-  const protocols: string[] = meta?.protocols?.length ? meta.protocols : ['vless-reality'];
-  const uris = protocols
+  const offered: string[] = meta?.protocols?.length ? meta.protocols : ['vless-reality'];
+  // Keys with a profile mode (see route-pin.ts): "spread" gets every distinct
+  // route except Hysteria2 and leaves the choice to the app's own testing;
+  // "one-route" gets the single route the server has chosen. Both ask the
+  // app to come back every hour so a change reaches it without the user.
+  const mode = profileMode(client.email);
+  // The requester's own address: the CDN's header when the request came
+  // through it, else the nearest proxy's view.
+  const requester = req.headers.get('cf-connecting-ip')?.trim()
+    || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    || req.headers.get('x-real-ip')?.trim()
+    || '';
+  const pin = mode === 'one-route'
+    ? currentPin(client.email, offered, requester, serverConfig.serverIp)
+    : null;
+  const spread = mode === 'spread' ? pinRing(offered) : [];
+  const protocols: string[] = pin ? [pin.route] : spread.length ? spread : offered;
+  const uris = (stable ? stableProtocols(protocols) : protocols)
     .map(p => {
       const name = PROTOCOL_NAMES[p] ?? p;
       const serverLabel = `${label} · ${name}`;
@@ -110,13 +134,13 @@ export async function GET(
   const commonHeaders = {
     'Cache-Control': 'no-store',
     'Profile-Title': `${serverConfig.brandName} - ${displayName}`,
-    'Profile-Update-Interval': '6',
+    'Profile-Update-Interval': mode ? '1' : '6',
     'Support-URL': `https://${serverConfig.serverDomain}`,
     ...(userinfoParts.length > 0 ? { 'Subscription-Userinfo': userinfoParts.join('; ') } : {}),
   };
 
   if (format === 'clash') {
-    const yaml = toClashYaml(protocols, uuid, displayName, client.email);
+    const yaml = toClashYaml(protocols, uuid, displayName, client.email, { stable });
     return new NextResponse(yaml, {
       headers: {
         ...commonHeaders,
@@ -127,7 +151,7 @@ export async function GET(
   }
 
   if (format === 'singbox') {
-    const json = toSingBoxJson(protocols, uuid, displayName, client.email);
+    const json = toSingBoxJson(protocols, uuid, displayName, client.email, { stable });
     return new NextResponse(json, {
       headers: {
         ...commonHeaders,

@@ -3,6 +3,34 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.14 — 2026-12-08
+
+**Dashboard fixes. The installer and the API are unchanged from v0.1.13.**
+
+Fixed:
+
+- **A key's card opens when its user is online over Hysteria2 only.** The
+  card stayed closed because a Hysteria2 session is not counted as a
+  connection in the Xray log.
+- **Devices page, Flows: each connection shows the route it really came in
+  on.** Every row used to show the key's first protocol, whatever route the
+  connection used.
+- **Devices page, Flows: Trojan TLS connections are listed.** They arrive
+  through the server's own proxy and were left out; they now appear marked
+  "through the server proxy".
+- **The Clash profile is valid YAML.** Lists in the generated profile were
+  written on the wrong line, so strict clients could refuse it.
+
+Added:
+
+- **`?format=stable` on a profile link.** Every route once, in a fixed order,
+  with a failover group, for client apps that follow a group sent in the
+  profile. Some popular apps ignore such groups and balance the routes
+  themselves.
+
+Upgrade: unpack the new release and run its installer with `--upgrade`, as
+for earlier releases. Keys, users and settings are kept.
+
 ## v0.1.13 — 2026-12-07
 
 **Languages, working gateways, and a fix that keeps the VPN engine running

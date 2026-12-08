@@ -272,7 +272,8 @@ function toYaml(value: unknown, indent = 0): string {
       if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
         return `${pad}${k}:\n${rendered}`;
       }
-      if (Array.isArray(v) && v.length > 0 && typeof v[0] === 'object') {
+      // A list always starts on its own line: "key: - item" is not valid YAML.
+      if (Array.isArray(v) && v.length > 0) {
         return `${pad}${k}:\n${rendered}`;
       }
       return `${pad}${k}: ${rendered}`;
@@ -281,14 +282,47 @@ function toYaml(value: unknown, indent = 0): string {
   return String(value);
 }
 
+// ── Stable profile: routes in a fixed order, one entry per route ─────────────
+
+// The order a client should try the routes in. The three WebSocket entries go
+// through the same CDN route, so a stable profile offers one of them: several
+// equal entries only give the client something to move between.
+const STABLE_RANK = [
+  'vless-reality', 'vless-ws-tls', 'trojan-ws-tls', 'vmess-ws-tls',
+  'trojan-tls', 'shadowsocks', 'hysteria2',
+];
+const CDN_WS = new Set(['vless-ws-tls', 'trojan-ws-tls', 'vmess-ws-tls']);
+
+export function stableProtocols(protocols: string[]): string[] {
+  const ranked = STABLE_RANK.filter(p => protocols.includes(p));
+  const rest = protocols.filter(p => !STABLE_RANK.includes(p));
+  let cdnSeen = false;
+  return [...ranked, ...rest].filter(p => {
+    if (!CDN_WS.has(p)) return true;
+    if (cdnSeen) return false;
+    cdnSeen = true;
+    return true;
+  });
+}
+
+// A latency test the client runs through each route. With this tolerance a
+// sing-box "urltest" group keeps the route it is on while that route passes
+// the test, and otherwise takes the first route in order that passes: it moves
+// when a route stops working, not when another one is faster. The value stays
+// far below 65535 because the client adds it to a 16-bit delay.
+const STABLE_TEST_URL = 'http://www.gstatic.com/generate_204';
+const STABLE_TOLERANCE_MS = 30000;
+
 // ── Public formatters ─────────────────────────────────────────────────────────
 
 export function toClashYaml(
-  protocols: string[],
+  protocolList: string[],
   uuid: string,
   displayName: string,
   email: string,
+  opts: { stable?: boolean } = {},
 ): string {
+  const protocols = opts.stable ? stableProtocols(protocolList) : protocolList;
   const proxies = protocols
     .map(p => clashProxy(p, uuid, `${PROTO_LABEL[p] ?? p}`, email))
     .filter((p): p is ProxyMap => p !== null);
@@ -304,10 +338,16 @@ export function toClashYaml(
     'log-level': 'info',
     'external-controller': '127.0.0.1:9090',
     proxies,
-    'proxy-groups': [
-      { name: '🚀 Proxy', type: 'select', proxies: ['DIRECT', ...proxyNames] },
-      { name: '🔄 Auto', type: 'url-test', proxies: proxyNames, url: 'http://www.gstatic.com/generate_204', interval: 300 },
-    ],
+    'proxy-groups': opts.stable
+      ? [
+        // "fallback": the first route in order that passes the test.
+        { name: '🚀 Proxy', type: 'select', proxies: ['🛟 Failover', ...proxyNames] },
+        { name: '🛟 Failover', type: 'fallback', proxies: proxyNames, url: STABLE_TEST_URL, interval: 60 },
+      ]
+      : [
+        { name: '🚀 Proxy', type: 'select', proxies: ['DIRECT', ...proxyNames] },
+        { name: '🔄 Auto', type: 'url-test', proxies: proxyNames, url: 'http://www.gstatic.com/generate_204', interval: 300 },
+      ],
     rules: ['GEOIP,CN,DIRECT', 'MATCH,🚀 Proxy'],
   };
 
@@ -320,11 +360,13 @@ export function toClashYaml(
 }
 
 export function toSingBoxJson(
-  protocols: string[],
+  protocolList: string[],
   uuid: string,
   displayName: string,
   email: string,
+  opts: { stable?: boolean } = {},
 ): string {
+  const protocols = opts.stable ? stableProtocols(protocolList) : protocolList;
   const outbounds: ProxyMap[] = protocols
     .map(p => singboxOutbound(p, uuid, `${PROTO_LABEL[p] ?? p}`, email))
     .filter((p): p is ProxyMap => p !== null);
@@ -334,6 +376,19 @@ export function toSingBoxJson(
   }
 
   const tags = outbounds.map(o => o.tag as string);
+
+  // Stable profile: only the routes and the rule. The client app supplies its
+  // own DNS, tunnel and routing, and newer client engines refuse the older
+  // form of those sections. Plain JSON: not every client accepts comment lines.
+  if (opts.stable) {
+    return JSON.stringify({
+      outbounds: [
+        { type: 'selector', tag: 'Archie', outbounds: ['Archie failover', ...tags], default: 'Archie failover' },
+        { type: 'urltest', tag: 'Archie failover', outbounds: tags, url: STABLE_TEST_URL, interval: '1m', tolerance: STABLE_TOLERANCE_MS, interrupt_exist_connections: false },
+        ...outbounds,
+      ],
+    }, null, 2) + '\n';
+  }
 
   const doc = {
     log: { level: 'info' },

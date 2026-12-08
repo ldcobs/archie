@@ -166,7 +166,7 @@ function tailFileSince(path: string, cutoffMs: number): string[] {
 
 // ── Session builder ───────────────────────────────────────────────────────────
 
-interface LogEntry { ts: Date; ip: string; port: number; dest: string }
+interface LogEntry { ts: Date; ip: string; port: number; dest: string; tag?: string }
 
 function buildSessions(entries: LogEntry[]): Session[] {
   if (!entries.length) return [];
@@ -264,6 +264,7 @@ export interface ParsedAccessLog {
   userStats: Map<string, {
     email: string;
     entries: LogEntry[];
+    proxied: LogEntry[];   // connections that arrived through the server's own proxy (no user address)
     ips5m: Set<string>;
     ips24h: Set<string>;
     c5: number;
@@ -292,6 +293,7 @@ export async function parseAccessLog(
     userStats.set(u, {
       email: u,
       entries: [],
+      proxied: [],
       ips5m: new Set(),
       ips24h: new Set(),
       c5: 0,
@@ -342,6 +344,7 @@ export async function parseAccessLog(
         if (!pu.first || ts < pu.first) pu.first = ts;
         if (age <= W5) pu.c5++;
         if (age <= W_ACTIVE) pu.cActive++;
+        pu.proxied.push({ ts, ip: '', port: 0, dest: destM ? destM[1] : '?', tag: INBOUND_TAG_RE.exec(line)?.[1] });
       }
       continue;
     }
@@ -359,7 +362,7 @@ export async function parseAccessLog(
       if (!u.first || ts < u.first) u.first = ts;
       if (age <= W5) { u.c5++; u.ips5m.add(ip); }
       if (age <= W_ACTIVE) u.cActive++;
-      u.entries.push({ ts, ip, port, dest });
+      u.entries.push({ ts, ip, port, dest, tag: INBOUND_TAG_RE.exec(line)?.[1] });
     }
 
     const destMap = topDests.get(host) ?? new Map<string, number>();
@@ -486,8 +489,8 @@ export async function buildUserStats(
 
     // Recent connection flows (Zeek vpn.log-style) — most-recent first, capped.
     // Split the parsed "host:port" dest into host + dport. Blocked IPs excluded.
-    const flows = u.entries
-      .slice(-300)
+    // Proxied connections are listed too, without a source address.
+    const flows = [...u.entries.slice(-300), ...u.proxied.slice(-300)]
       .filter((e) => !blockedIps.has(e.ip))
       .map((e) => {
         let host = e.dest;
@@ -497,7 +500,7 @@ export async function buildUserStats(
           dport = parts[parts.length - 1];
           host = parts.slice(0, -1).join(':');
         }
-        return { ts: e.ts.toISOString(), ip: e.ip, sport: e.port, host, dport };
+        return { ts: e.ts.toISOString(), ip: e.ip, sport: e.port, host, dport, via: e.tag };
       })
       .sort((a, b) => (a.ts < b.ts ? 1 : -1))
       .slice(0, 100);

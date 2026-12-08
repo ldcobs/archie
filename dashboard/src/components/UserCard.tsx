@@ -397,12 +397,15 @@ export function UserCard({ u, onRefresh, onEdit, onDelete, collapsed, onToggleCo
     onRefresh();
   }
 
-  // Compact strip — dormant users OR explicitly collapsed cards
-  if ((u.conns_24h === 0 && !u.devices?.warning) || collapsed) {
+  // Compact strip — dormant users OR explicitly collapsed cards.
+  // A Hysteria2 session writes nothing to the Xray log, so a user can be online
+  // with no connection counted; online is activity too.
+  const hasActivity = u.conns_24h > 0 || !!u.devices?.warning || u.status === 'online';
+  if (!hasActivity || collapsed) {
     const protocols = u.meta?.protocols ?? [];
     const trafficStr = u.traffic && u.traffic.total > 0 ? fmtBytes(u.traffic.total) : null;
     const pendingCount = u.devices?.pending_count ?? 0;
-    const canExpand = !!onToggleCollapse && (u.conns_24h > 0 || !!u.devices?.warning);
+    const canExpand = !!onToggleCollapse && hasActivity;
     return (
       <div
         onClick={canExpand ? onToggleCollapse : undefined}

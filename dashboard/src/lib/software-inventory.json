@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "product": "Archie",
- "version": "0.1.13",
+ "version": "0.1.14",
  "advisoriesCheckedOn": "2026-12-07",
  "advisorySource": "GitHub Advisory Database, read through npm audit",
  "advisoryCounts": {
