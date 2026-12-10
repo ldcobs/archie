@@ -261,3 +261,49 @@ def test_api_restart_is_not_needed_with_prebuilt_images():
     p.prebuilt = True
     names = [s.name for s in build_plan(p, Path("/tmp/staging"), upgrade=True)]
     assert "api-refresh" not in names
+
+
+# ── an upgrade corrects the web server configuration of older versions ──
+
+def _old_conf(new: str) -> str:
+    """What 0.1.14 wrote: profile links to the API, the host not passed on."""
+    lines = [l for l in new.split("\n") if "proxy_set_header Host" not in l and "Pass the visitor" not in l]
+    return "\n".join(lines).replace(
+        "location /v3/api/sub/ { proxy_pass http://archie_dashboard; }",
+        "location /v3/api/sub/ { proxy_pass http://archie_api; }",
+    ).replace(
+        "location /v3/api/sub/ { auth_basic off; proxy_pass http://archie_dashboard; }",
+        "location /v3/api/sub/ { auth_basic off; proxy_pass http://archie_api; }",
+    )
+
+
+def _no_comments(text: str) -> list[str]:
+    return [l for l in text.split("\n") if not l.strip().startswith("#")]
+
+
+def test_nginx_repair_turns_an_old_configuration_into_the_current_one():
+    from lib.gen_nginx import build_archie_conf
+    from lib.repair_nginx import repair
+    for mode in ("B", "C"):
+        for basic_auth in (False, True):
+            p = _params(mode)
+            p.dashboard_basic_auth = basic_auth
+            new = build_archie_conf(p)
+            old = _old_conf(new)
+            assert "archie_api; }" in old.split("/v3/api/sub/")[1].split("\n")[0]
+            assert "proxy_set_header Host" not in old
+            fixed = repair(old)
+            assert _no_comments(fixed) == _no_comments(new), (mode, basic_auth)
+            assert repair(fixed) == fixed          # running it again changes nothing
+            assert repair(new) == new              # a current file is left alone
+
+
+def test_upgrade_plan_repairs_the_kept_nginx_configuration():
+    plan = _plan("B")
+    names = [s.name for s in plan]
+    assert "nginx-repair" in names
+    assert names.index("seed-missing") < names.index("nginx-repair") < names.index("compose-up")
+    sh = next(s for s in plan if s.name == "nginx-repair").sh
+    assert "repair_nginx.py" in sh and "nginx/conf.d/archie.conf" in sh and "nginx -t" in sh
+    fresh = [s.name for s in _plan("B", upgrade=False)]
+    assert "nginx-repair" not in fresh

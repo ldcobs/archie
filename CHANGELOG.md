@@ -3,6 +3,34 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.15 — 2026-12-10
+
+**Fixes for installs that use a domain (Cloudflare or direct TLS), and two API
+fixes. The dashboard is unchanged from v0.1.14. Installs without a domain were
+not affected by the first two items.**
+
+Fixed:
+
+- **The owner account can be created on a new install with a domain.** The
+  setup page answered "Cross-site request refused", and so did every other
+  change made in the dashboard: the web server did not pass the visitor's
+  host on to the dashboard.
+- **A key's profile link and QR code work on an install with a domain.** They
+  answered "not found" (404) because the web server sent them to the wrong
+  service.
+- **Upgrading corrects an existing install.** An upgrade keeps your web server
+  configuration, so it now corrects exactly these two lines in it and reloads
+  the web server. Nothing else in that file is touched.
+- **Restarting the VPN service from the dashboard always acts on the VPN
+  service itself**, also when another program on the server has "xray" in its
+  command line.
+- **Gateways: requests for the server's own name always leave directly**,
+  whichever gateway a key uses, so the dashboard and profile links stay
+  reachable for gateway keys.
+
+Upgrade: unpack the new release and run its installer with `--upgrade` and the
+mode your server was installed in. Users, keys and settings are kept.
+
 ## v0.1.14 — 2026-12-08
 
 **Dashboard fixes. The installer and the API are unchanged from v0.1.13.**

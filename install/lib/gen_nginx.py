@@ -89,6 +89,18 @@ def _tls_cert_key(p: Params) -> tuple[str, str]:
     )
 
 
+# The dashboard refuses a change that does not come from its own pages: it
+# compares the host of the page (Origin) with the host of the request. Without
+# this line nginx sends the upstream's name as the host, and every change,
+# starting with creating the owner account, is refused as cross-site.
+# A key's profile link (/v3/api/sub/<id>) is answered by the dashboard. The API
+# has no such route: sent there, every profile link answers "not found".
+_PASS_HOST = [
+    "    # Pass the visitor's host on: the dashboard compares it with the page's.",
+    "    proxy_set_header Host $http_host;",
+]
+
+
 def build_archie_conf(p: Params) -> str:
     """conf.d/archie.conf — the server block(s) for the dashboard + protocol routing."""
     lines: list[str] = []
@@ -102,7 +114,8 @@ def build_archie_conf(p: Params) -> str:
         lines.append("server {")
         lines.append("    listen 80;")
         lines.append(f"    server_name {p.server_ip};")
-        lines.append("    location /v3/api/sub/ { proxy_pass http://archie_api; }")
+        lines.extend(_PASS_HOST)
+        lines.append("    location /v3/api/sub/ { proxy_pass http://archie_dashboard; }")
         lines.append("    location /v3/vpn-api/ { proxy_pass http://archie_api; }")
         # A `proxy_pass`-backed location ending in "/" makes nginx itself
         # 301-redirect a bare "/v3" (no trailing slash) request to "/v3/" —
@@ -148,15 +161,16 @@ def build_archie_conf(p: Params) -> str:
     lines.append(f"    ssl_certificate_key {key};")
     lines.append("    ssl_protocols       TLSv1.2 TLSv1.3;")
     lines.append("    ssl_ciphers         HIGH:!aNULL:!MD5;")
+    lines.extend(_PASS_HOST)
     if p.mode == "B":
         lines.append("    include /etc/nginx/cloudflare-ips.conf;")
     if p.dashboard_basic_auth:
         lines.append("    auth_basic \"Archie\";")
         lines.append("    auth_basic_user_file /etc/nginx/htpasswd;")
         lines.append("    # Subscription endpoints bypass basic auth (clients can't prompt):")
-        lines.append("    location /v3/api/sub/ { auth_basic off; proxy_pass http://archie_api; }")
+        lines.append("    location /v3/api/sub/ { auth_basic off; proxy_pass http://archie_dashboard; }")
     else:
-        lines.append("    location /v3/api/sub/ { proxy_pass http://archie_api; }")
+        lines.append("    location /v3/api/sub/ { proxy_pass http://archie_dashboard; }")
     lines.append("    location /v3/vpn-api/ { proxy_pass http://archie_api; }")
     # A `proxy_pass`-backed location ending in "/" makes nginx itself
     # 301-redirect a bare "/v3" (no trailing slash) request to "/v3/" — but

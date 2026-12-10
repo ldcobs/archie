@@ -26,7 +26,7 @@
 #       as setup finishes.
 #
 #  Env overrides:
-#    ARCHIE_VERSION     package version / release tag        (default 0.1.14)
+#    ARCHIE_VERSION     package version / release tag        (default 0.1.15)
 #    ARCHIE_SOURCE      where to fetch the package from:     (default public)
 #                         public → public GitHub Releases download (no token)
 #                         github → private repo release asset (uses ARCHIE_GH_TOKEN)
@@ -48,7 +48,7 @@
 
 set -Eeuo pipefail
 
-VERSION="${ARCHIE_VERSION:-0.1.14}"
+VERSION="${ARCHIE_VERSION:-0.1.15}"
 # Local tgz forces the local source regardless of ARCHIE_SOURCE (dev/offline).
 SOURCE="${ARCHIE_SOURCE:-public}"
 [[ -n "${ARCHIE_TGZ:-}" ]] && SOURCE="local"

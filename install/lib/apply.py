@@ -138,6 +138,14 @@ def _upgrade_sync_steps(p: Params, staging: str) -> list[Step]:
             f"python3 {Path(__file__).resolve().parent / 'merge_env.py'} "
             f"{staging}/.env {inst}/.env",
         ),
+        # The kept nginx configuration may come from a version that wrote two
+        # faulty lines. Correct them, then have a running nginx read the file.
+        Step(
+            "nginx-repair", "correct the web server configuration of older versions",
+            f"python3 {Path(__file__).resolve().parent / 'repair_nginx.py'} "
+            f"{inst}/nginx/conf.d/archie.conf && "
+            "{ docker exec nginx sh -c 'nginx -t && nginx -s reload' >/dev/null 2>&1 || true; }",
+        ),
     ]
 
 

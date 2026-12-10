@@ -20,7 +20,7 @@ set -Eeuo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-VERSION="${1:-${VERSION:-0.1.14}}"
+VERSION="${1:-${VERSION:-0.1.15}}"
 PREFIX="${ARCHIE_IMAGE_PREFIX:-ghcr.io/ldcobs}"
 PUSH="${PUSH:-0}"
 

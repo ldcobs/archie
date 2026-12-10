@@ -259,3 +259,121 @@ def test_installer_refuses_a_domain_that_is_not_a_domain():
         assert not ok(bad), bad
     assert "raise ValueError" in _read("install/wizard/serve.py").split("p.server_domain = str(answers")[1][:400]
     assert "invalid domain name" in _read("install/lib/_driver.py")
+
+
+def _find_xray_pid_fn():
+    """The API's process lookup, taken out of the module so it runs without the server."""
+    import ast
+    import os as _os
+    src = _read("api/vpn-api.py")
+    fn = next(n for n in ast.parse(src).body
+              if isinstance(n, ast.FunctionDef) and n.name == "_find_xray_pid")
+    ns = {"os": _os}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "vpn-api.py", "exec"), ns)
+    return ns["_find_xray_pid"]
+
+
+def _fake_proc(tmp_path, procs):
+    """procs: {pid: (argv list, parent pid)} written as a /proc look-alike."""
+    for pid, (argv, ppid) in procs.items():
+        d = tmp_path / str(pid)
+        d.mkdir()
+        (d / "cmdline").write_bytes(b"\x00".join(a.encode() for a in argv) + b"\x00")
+        (d / "stat").write_text(f"{pid} ({argv[0].rsplit('/', 1)[-1][:15]}) S {ppid} 1 1 0 -1 0")
+    (tmp_path / "self").mkdir()
+    return str(tmp_path)
+
+
+def test_xray_lookup_ignores_processes_that_only_name_an_xray_file(tmp_path):
+    """A restart signals the process this lookup returns. A shell, an editor or
+    a log viewer that names Xray's config must never be picked, even when its
+    PID is lower than the server's (that stopped the admin's own session and
+    left Xray running the old config while the API reported success)."""
+    find = _find_xray_pid_fn()
+    root = _fake_proc(tmp_path, {
+        120: (["bash", "-c", "sha256sum /usr/local/etc/xray/config.json; systemctl show xray -p Restart; run"], 100),
+        130: (["nano", "/usr/local/etc/xray/config.json"], 120),
+        140: (["tail", "-f", "/var/log/xray/access.log", "config", "run"], 120),
+        150: (["/usr/local/bin/xray", "run", "-test", "-config", "/tmp/candidate.json"], 900),
+        900: (["/usr/local/bin/xray", "run", "-config", "/usr/local/etc/xray/config.json"], 1),
+    })
+    assert find(root) == 900
+
+
+def test_xray_lookup_prefers_the_service_over_another_xray(tmp_path):
+    find = _find_xray_pid_fn()
+    root = _fake_proc(tmp_path, {
+        300: (["xray", "run", "-c", "/tmp/client.json"], 250),
+        900: (["/usr/local/bin/xray", "run", "-config", "/usr/local/etc/xray/config.json"], 1),
+    })
+    assert find(root) == 900
+
+
+def test_xray_lookup_accepts_the_older_start_form_and_reports_none(tmp_path):
+    find = _find_xray_pid_fn()
+    root = _fake_proc(tmp_path, {700: (["/usr/local/bin/xray", "-config", "/usr/local/etc/xray/config.json"], 1)})
+    assert find(root) == 700
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert find(str(empty)) is None
+    assert find(str(tmp_path / "missing")) is None
+
+
+def _gateway_rule_fns(domain: str):
+    """The API's gateway rule helpers, taken out of the module so they run without the server."""
+    import ast
+    src = _read("api/vpn-api.py")
+    wanted = ("_keep_own_domain_direct", "_set_gateway_keys")
+    fns = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in wanted]
+    ns = {"SERVER_DOMAIN": domain, "_GW_FIXED_TAGS": ("api", "block", "direct"),
+          "_OWN_DOMAIN_RULE_TAG": "own-domain"}
+    exec(compile(ast.Module(body=fns, type_ignores=[]), "vpn-api.py", "exec"), ns)
+    return ns["_keep_own_domain_direct"], ns["_set_gateway_keys"]
+
+
+def _base_rules():
+    return [{"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
+            {"type": "field", "ip": ["geoip:private"], "outboundTag": "block"}]
+
+
+def test_own_domain_rule_stays_first_for_any_key_on_any_gateway():
+    _, set_keys = _gateway_rule_fns("vpn.example.org")
+    cfg = {"routing": {"rules": _base_rules()}}
+    assignments = {}
+    assert set_keys(cfg, assignments, "home", ["anna"]) is True
+    assert set_keys(cfg, assignments, "office", ["boris", "carla"]) is True
+    assert set_keys(cfg, assignments, "office", ["anna", "carla"]) is True   # anna moves, boris leaves
+    rules = cfg["routing"]["rules"]
+    assert rules[0] == {"type": "field", "ruleTag": "own-domain",
+                        "domain": ["domain:vpn.example.org"], "outboundTag": "direct"}
+    assert sum(1 for r in rules if r.get("ruleTag") == "own-domain") == 1
+    users = {u: r["outboundTag"] for r in rules for u in r.get("user", [])}
+    assert users == {"anna": "office", "carla": "office"}
+    assert rules[-2:] == _base_rules()
+    assert set_keys(cfg, assignments, "office", ["anna", "carla"]) is False  # nothing to change
+
+
+def test_own_domain_rule_is_put_back_first_and_keeps_added_names():
+    keep, _ = _gateway_rule_fns("vpn.example.org")
+    rules = [{"type": "field", "user": ["anna"], "outboundTag": "home"},
+             {"type": "field", "ruleTag": "own-domain", "domain": ["domain:example.org"], "outboundTag": "direct"},
+             *_base_rules()]
+    assert keep(rules) is True
+    assert rules[0]["ruleTag"] == "own-domain"
+    assert rules[0]["domain"] == ["domain:example.org", "domain:vpn.example.org"]
+    assert rules[1]["user"] == ["anna"]
+    assert keep(rules) is False
+
+
+def test_own_domain_rule_goes_away_with_the_last_gateway_key_and_needs_a_name():
+    keep, set_keys = _gateway_rule_fns("vpn.example.org")
+    cfg = {"routing": {"rules": _base_rules()}}
+    assignments = {}
+    set_keys(cfg, assignments, "home", ["anna"])
+    assert set_keys(cfg, assignments, "home", []) is True
+    assert cfg["routing"]["rules"] == _base_rules() and assignments == {}
+
+    keep_no_name, _ = _gateway_rule_fns("")
+    rules = [{"type": "field", "user": ["anna"], "outboundTag": "home"}, *_base_rules()]
+    assert keep_no_name(rules) is False          # a server with no name has nothing to protect
+    assert rules[0]["user"] == ["anna"]

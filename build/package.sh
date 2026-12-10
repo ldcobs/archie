@@ -10,7 +10,7 @@
 #  then hard-fails if any known-internal file is present, so the dev repo can
 #  never leak into a release.
 #
-#  Usage:  build/package.sh [VERSION]      (default: 0.1.14, or $VERSION)
+#  Usage:  build/package.sh [VERSION]      (default: 0.1.15, or $VERSION)
 #  Output: dist/archie-<version>.tgz  +  dist/archie-<version>.tgz.sha256
 # =============================================================================
 
@@ -19,7 +19,7 @@ set -Eeuo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-VERSION="${1:-${VERSION:-0.1.14}}"
+VERSION="${1:-${VERSION:-0.1.15}}"
 NAME="archie-$VERSION"
 STAGE="build/.stage/$NAME"
 DIST="dist"

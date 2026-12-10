@@ -698,21 +698,41 @@ def _audit(action, detail=None):
     except Exception:
         pass  # never block an action on audit write failure
 
-def _find_xray_pid() -> int | None:
-    """Find the main Xray process PID via /proc scan. Works with pid:host."""
+def _find_xray_pid(proc_root: str = '/proc') -> int | None:
+    """Find the running Xray server process by scanning /proc (works with pid:host).
+
+    Callers stop the process this returns, so the match has to be exact: the
+    program must be named ``xray`` and be started as a server (``xray run ...``,
+    or the older ``xray -config ...``). A shell, an editor or a log viewer
+    whose command line merely names an Xray file is never a match, and neither
+    is a config test (``-test``). When several servers run, the one started by
+    the service manager (parent PID 1) wins.
+    """
+    found = []
     try:
-        for pid in os.listdir('/proc'):
-            if not pid.isdigit():
-                continue
-            try:
-                cmdline = open(f'/proc/{pid}/cmdline', 'rb').read().replace(b'\x00', b' ').decode(errors='ignore')
-                if 'xray' in cmdline and ('run' in cmdline or '-config' in cmdline or 'config' in cmdline):
-                    return int(pid)
-            except Exception:
-                continue
+        pids = [p for p in os.listdir(proc_root) if p.isdigit()]
     except Exception:
-        pass
-    return None
+        return None
+    for pid in pids:
+        try:
+            raw = open(f'{proc_root}/{pid}/cmdline', 'rb').read()
+            argv = [a.decode(errors='ignore') for a in raw.split(b'\x00') if a]
+            if len(argv) < 2 or os.path.basename(argv[0]) != 'xray':
+                continue
+            if argv[1] != 'run' and not argv[1].startswith('-c'):
+                continue
+            if any(a in ('-test', '--test') for a in argv):
+                continue
+            ppid = 0
+            try:
+                stat = open(f'{proc_root}/{pid}/stat').read()
+                ppid = int(stat[stat.rindex(')') + 2:].split()[1])
+            except Exception:
+                pass
+            found.append((0 if ppid == 1 else 1, int(pid)))
+        except Exception:
+            continue
+    return min(found)[1] if found else None
 
 
 def _xray_active() -> bool:
@@ -912,6 +932,33 @@ def _clean_key_list(value):
     return out
 
 
+_OWN_DOMAIN_RULE_TAG = "own-domain"
+
+
+def _keep_own_domain_direct(rules: list, domain: str | None = None) -> bool:
+    """Requests for this server's own name leave directly, whatever gateway a key uses.
+
+    The network a gateway sits on may refuse the server's name (a home router's
+    site filter, for instance), and the dashboard and the profile link must not
+    depend on it. The rule has to come before every key-to-gateway rule, so it
+    is kept first, for any key on any gateway. It exists only while a key uses
+    a gateway. Returns True when the rules changed.
+    """
+    domain = SERVER_DOMAIN if domain is None else domain
+    before = list(rules)
+    own = next((r for r in rules if r.get("ruleTag") == _OWN_DOMAIN_RULE_TAG), None)
+    uses_gateway = any(r.get("type") == "field" and r.get("user")
+                       and r.get("outboundTag") not in _GW_FIXED_TAGS for r in rules)
+    rules[:] = [r for r in rules if r is not own]
+    if uses_gateway and (domain or own):
+        names = list(own.get("domain", [])) if own else []
+        if domain and f"domain:{domain}" not in names:
+            names.append(f"domain:{domain}")
+        rules.insert(0, {"type": "field", "ruleTag": _OWN_DOMAIN_RULE_TAG,
+                         "domain": names, "outboundTag": "direct"})
+    return rules != before
+
+
 def _set_gateway_keys(cfg: dict, assignments: dict, tag: str, emails: list) -> bool:
     """Make exactly these keys use gateway `tag`, in cfg and in the assignments map.
 
@@ -932,6 +979,7 @@ def _set_gateway_keys(cfg: dict, assignments: dict, tag: str, emails: list) -> b
         rules[:] = [r for r in rules if not (gw_rule(r) and set(r["user"]) & touched)]
         for email in sorted(want, reverse=True):
             rules.insert(0, {"type": "field", "user": [email], "outboundTag": tag})
+    changed = _keep_own_domain_direct(rules) or changed
 
     for email in [u for u, t in assignments.items() if t == tag and u not in want]:
         del assignments[email]
@@ -1065,6 +1113,7 @@ def gateway_remove(tag: str) -> dict:
             cfg["outbounds"] = [o for o in cfg.get("outbounds", []) if o.get("tag") != tag]
             rules = cfg.setdefault("routing", {}).setdefault("rules", [])
             cfg["routing"]["rules"] = [r for r in rules if r.get("outboundTag") != tag]
+            _keep_own_domain_direct(cfg["routing"]["rules"])
             result = _test_and_apply_cfg(cfg, "gw_remove")
 
         if not result.get("ok"):
@@ -1094,6 +1143,7 @@ def gateway_assign(tag: str, email: str) -> dict:
                                 and email in r.get("user", [])
                                 and r.get("outboundTag") not in ("api", "block", "direct"))]
             rules.insert(0, {"type": "field", "user": [email], "outboundTag": tag})
+            _keep_own_domain_direct(rules)
             result = _test_and_apply_cfg(cfg, "gw_assign")
 
         if not result.get("ok"):
@@ -1116,6 +1166,7 @@ def gateway_unassign(email: str) -> dict:
                         if not (r.get("type") == "field"
                                 and email in r.get("user", [])
                                 and r.get("outboundTag") not in ("api", "block", "direct"))]
+            _keep_own_domain_direct(rules)
             result = _test_and_apply_cfg(cfg, "gw_unassign")
 
         if not result.get("ok"):
@@ -1486,6 +1537,20 @@ class Handler(BaseHTTPRequestHandler):
             if not email:
                 self._json(400, {"error": "email required"}); return
             self._json(200, gateway_unassign(email))
+
+        elif path == "/vpn-api/notify":
+            # A plain message to the owner's Telegram chat, for events only the
+            # dashboard sees.
+            import html
+            text = str(body.get("text") or "").strip()[:600]
+            if not text:
+                self._json(400, {"error": "text required"})
+                return
+            from vpn_extensions_v3 import telegram_notify, TELEGRAM_TOKEN, TELEGRAM_CHAT_ID
+            configured = bool(TELEGRAM_TOKEN and TELEGRAM_CHAT_ID)
+            if configured:
+                threading.Thread(target=telegram_notify, args=(html.escape(text),), daemon=True).start()
+            self._json(200, {"ok": True, "sent": configured})
 
         elif path == "/vpn-api/inbounds/test":
             # Tier 2 — validate the live config without touching it.
