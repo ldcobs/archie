@@ -204,7 +204,10 @@ export interface ThreatEntry extends GeoInfo {
   banned: boolean;
   perm_blocked: boolean;
   reputation: ReputationResult | null;
-  attempts?: { users: string[]; offers: string[] };
+  attempts?: { users: string[]; offers: string[]; ports?: string[] };
+  // 'ssh': failed sign-ins that reached the SSH service. 'firewall': attempts
+  // on closed ports that the firewall dropped before any service saw them.
+  kind?: 'ssh' | 'firewall';
 }
 
 export interface Fail2banEntry extends GeoInfo {

@@ -174,6 +174,21 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** The WireGuard file of each other server: one tunnel per server in the app. */
+function WgOtherServers({ others, label }: { others?: { label: string; url: string }[]; label: string }) {
+  if (!others?.length) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+      {others.map(o => (
+        <a key={o.label} href={o.url} download
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', padding: '9px 0', borderRadius: 10, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', fontSize: 12.5, fontWeight: 600, textDecoration: 'none', boxSizing: 'border-box' }}>
+          <IconDownload size={14} /> {label} · {o.label}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function QrBlock({ token, active, clientName, mode }: { token: string; active: boolean; clientName: string; mode?: 'direct' | 'wireguard' }) {
   const { t } = useI18n();
   const src = active ? apiUrl(`/api/invite/qr/${token}${mode ? `?mode=${mode}` : ''}`) : null;
@@ -302,6 +317,7 @@ function SetupPanel({ platform, data, client }: { platform: Platform; data: Invi
                   <a href={data.wgConfigUrl} download style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 13px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-dim)', fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
                     <IconDownload size={14} /> {t('invite.downloadConf')}
                   </a>
+                  <WgOtherServers others={data.wgOthers} label={t('invite.downloadConf')} />
                 </>
               ) : isDirect ? (
                 <>
@@ -730,6 +746,7 @@ export function InvitePageClient({ token }: { token: string }) {
                   <IconDownload size={16} /> {t('invite.downloadWg')}
                 </a>
               )}
+              {wgMode && <WgOtherServers others={data.wgOthers} label={t('invite.downloadWg')} />}
               {/* Subscription clients have a working install deep link. Direct clients
                   (Amnezia) have no URL scheme, so we don't show a dead "Open in" button —
                   the copy/QR + a paste hint is the real path. */}
@@ -758,6 +775,7 @@ export function InvitePageClient({ token }: { token: string }) {
                   <IconDownload size={15} /> {t('invite.downloadWg')}
                 </a>
               )}
+              {!wgMode && <WgOtherServers others={data.wgOthers} label={t('invite.downloadWg')} />}
               <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 14, padding: '10px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 9 }}>
                 <span style={{ fontSize: 13, color: 'var(--text-faint)', flexShrink: 0, marginTop: 1 }}>ⓘ</span>
                 <span style={{ fontSize: 11.5, color: 'var(--text-faint)', lineHeight: 1.6 }}>

@@ -75,14 +75,17 @@ export function SshThreatTable({ threats, onAction }: { threats: ThreatEntry[]; 
                 <span style={{ fontSize: 10, opacity: .5 }}>{(threat.isp ?? '').substring(0, 28)}</span>
               </div>
               <div style={colStyle(80)}>
-                <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 4, background: 'rgba(255,68,68,.1)', color: 'var(--red)', border: '1px solid rgba(255,68,68,.2)' }}>SSH</span>
+                <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 4, background: 'rgba(255,68,68,.1)', color: 'var(--red)', border: '1px solid rgba(255,68,68,.2)' }}>{threat.kind === 'firewall' ? t('security.fwStatus') : 'SSH'}</span>
               </div>
               <div style={{ ...colStyle(50), textAlign: 'right', color: 'var(--yellow)', fontWeight: 700 }}>{threat.count}</div>
             </div>
-            {!!(threat.attempts && (threat.attempts.users.length || threat.attempts.offers.length)) && (
+            {!!(threat.attempts && (threat.attempts.users.length || threat.attempts.offers.length || threat.attempts.ports?.length)) && (
               <div style={{ padding: '0 18px 8px', fontSize: 10, color: 'var(--muted)', lineHeight: 1.7 }}>
                 {threat.attempts.users.length > 0 && (
                   <>↳ {t('threat.triedUsers')}: <span style={{ color: 'var(--yellow)', fontFamily: 'monospace' }}>{threat.attempts.users.join(', ')}</span></>
+                )}
+                {!!threat.attempts.ports?.length && (
+                  <>↳ {t('threat.triedPorts')}: <span style={{ color: 'var(--yellow)', fontFamily: 'monospace' }}>{threat.attempts.ports.join(', ')}</span></>
                 )}
                 {threat.attempts.offers.length > 0 && (
                   <><br />↳ {t('threat.legacyCrypto')}: <span style={{ color: 'var(--red)', fontFamily: 'monospace' }}>{threat.attempts.offers.join(', ')}</span></>

@@ -8,6 +8,7 @@ import { fetchJson } from '@/lib/fetch-json';
 import type { UserStat } from '@/lib/types';
 import { protocolColor, protocolName } from '@/lib/protocol-catalog';
 import { useI18n, type Lang } from '@/lib/i18n';
+import { useServerRole } from '@/lib/use-server-role';
 import { PRESET_ORDER, resolvePreset, type PosturePreset, type PostureStore } from '@/lib/posture';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -139,6 +140,9 @@ function ModalWrap({ onClose, title, children, width = 480 }: { onClose: () => v
 export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
   stat: UserStat; onClose: () => void; onRefresh: () => void; allStats: UserStat[];
 }) {
+  // On a node, keys are changed on the main server only: those actions are not offered.
+  const serverRole = useServerRole()?.role;
+  const isNode = serverRole === 'node' || serverRole === 'replaced';
   const { t, lang } = useI18n();
   const [tab, setTab]         = useState<PanelTab>('overview');
   const [modal, setModal]     = useState<ModalId>(null);
@@ -649,11 +653,11 @@ export default function VpnUsersPanel({ stat, onClose, onRefresh, allStats }: {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 7 }}>
               <ActionBtn icon="⧉"  label={t('ak.copySubscription')} onClick={() => copy(fullSubUrl)} active={copied} />
               <ActionBtn icon="⊞"  label={t('ak.showQr')}           onClick={() => setModal('qr')} />
-              <ActionBtn icon="↻"  label={t('ak.rotateKey')}        color="#ffaa32" onClick={() => setModal('rotate')} />
-              <ActionBtn icon="✉"  label={working === 'invite' ? t('ak.inviteGenerating') : t('ak.resendInvite')} onClick={handleResendInvite} loading={working === 'invite'} />
-              <ActionBtn icon="⏸"  label={status === 'Disabled' ? t('ak.reEnableKey') : t('ak.disableKey')} onClick={handleDisable} loading={working === 'disable'} />
+              {!isNode && <ActionBtn icon="↻"  label={t('ak.rotateKey')}        color="#ffaa32" onClick={() => setModal('rotate')} />}
+              {!isNode && <ActionBtn icon="✉"  label={working === 'invite' ? t('ak.inviteGenerating') : t('ak.resendInvite')} onClick={handleResendInvite} loading={working === 'invite'} />}
+              {!isNode && <ActionBtn icon="⏸"  label={status === 'Disabled' ? t('ak.reEnableKey') : t('ak.disableKey')} onClick={handleDisable} loading={working === 'disable'} />}
               <ActionBtn icon="↺"  label={t('ak.resetTraffic')}     onClick={handleResetTraffic} loading={working === 'reset'} />
-              <ActionBtn icon="🗑" label={t('ak.deleteKey')}         color="#ff5555" onClick={handleDelete} loading={working === 'delete'} />
+              {!isNode && <ActionBtn icon="🗑" label={t('ak.deleteKey')}         color="#ff5555" onClick={handleDelete} loading={working === 'delete'} />}
             </div>
           </Card>
         </>}

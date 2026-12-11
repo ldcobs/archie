@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import { reputationSnapshot, getPermanentBlocks } from '@/lib/devices';
-import { parseSshThreats, parseFail2ban, getBannedIps } from '@/lib/threats';
+import { parseThreats, parseFail2ban, getBannedIps } from '@/lib/threats';
 import { applyProtectionModeToBans, getProtectionMode, type ProtectionMode } from '@/lib/security-policy';
 import { createMockSecurityResponse, shouldServeMockData } from '@/lib/mock-data';
+import { getFirewallActivity, type FirewallActivity } from '@/lib/firewall-activity';
+import { serverConfig } from '@/lib/server-config';
 import type { ThreatEntry, Fail2banEntry } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +15,7 @@ interface SecurityResponse {
   ssh_threats: ThreatEntry[];
   fail2ban_bans: Fail2banEntry[];
   protection_mode: ProtectionMode;
+  firewall?: FirewallActivity;   // what the host firewall dropped in the last 24 hours
 }
 
 export async function GET(req: NextRequest) {
@@ -29,7 +32,7 @@ export async function GET(req: NextRequest) {
     const threatWindowSeconds = threatWindow === '24h' ? 86400 : 7 * 86400;
 
     const [sshThreats, f2bBans] = await Promise.all([
-      parseSshThreats(threatWindowSeconds),
+      parseThreats(threatWindowSeconds, serverConfig.serverIp),
       parseFail2ban(),
     ]);
 
@@ -40,7 +43,9 @@ export async function GET(req: NextRequest) {
     // Non-blocking snapshot (see /api/stats): return cached reputation now and
     // warm uncached IPs in the background so the page renders instantly instead
     // of blocking on up to 200 external AbuseIPDB calls.
-    const sshIps = sshThreats.map((t) => t.ip);
+    // Reputation lookups are rationed by the outside service: spend them on
+    // addresses that reached a sign-in, not on everything the firewall dropped.
+    const sshIps = sshThreats.filter((t) => t.kind !== 'firewall').map((t) => t.ip);
     const sshRep = reputationSnapshot(sshIps);
     for (const t of sshThreats) {
       t.banned = banned.has(t.ip);
@@ -60,6 +65,7 @@ export async function GET(req: NextRequest) {
       ssh_threats: sshThreats,
       fail2ban_bans: f2bBans,
       protection_mode: protectionMode,
+      firewall: getFirewallActivity(serverConfig.serverIp),
     };
 
     return NextResponse.json(response);

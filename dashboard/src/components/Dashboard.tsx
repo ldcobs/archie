@@ -600,7 +600,7 @@ function MiddleSection({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-bright)', fontFamily: 'monospace' }}>{threat.ip}</div>
                   <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span>{t('analytics.failedSshLogin')}</span>
+                    <span>{t(threat.kind === 'firewall' ? 'analytics.droppedByFirewall' : 'analytics.failedSshLogin')}</span>
                     <span style={{ color: 'var(--text-faint)' }}>·</span>
                     <span>{threat.flag} {threat.city || threat.country || t('threat.unknown')}</span>
                   </div>
@@ -899,7 +899,7 @@ export default function Dashboard() {
         />
         <KpiCard
           label={t('stats.sshAttacks')} value={attackerCount > 0 ? totalAttacks : 0}
-          context={attackerCount === 0 ? t('kpi.noAttacks') : `${t('kpi.sshWindow')} · ${attackerCount} ${t('kpi.attackerIps')}`}
+          context={attackerCount === 0 ? t('kpi.noAttacks') : `${threatWindow === '24h' ? t('security.last24h') : t('kpi.sshWindow')} · ${attackerCount} ${t('kpi.attackerIps')}`}
           contextColor={attackerCount > 0 ? 'var(--red)' : undefined}
           accent={sshAccent} icon={<IconShield c={sshAccent} />}
           sparkData={sparkSsh} gid="sgSshAttacks"

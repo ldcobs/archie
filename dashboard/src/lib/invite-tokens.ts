@@ -221,6 +221,7 @@ export interface InvitePageData {
   directLink?: string;  // single protocol share URI (vless://…) for clients that
                         // import one config instead of a subscription (e.g. Amnezia)
   wgConfigUrl?: string; // downloadable WireGuard .conf, present when the profile has WG
+  wgOthers?: { label: string; url: string }[];  // the same download for the other servers of the set
 }
 
 // Resolve the device posture + security policy that apply to this invite. Read
@@ -329,6 +330,14 @@ export function getInvitePageData(token: string, subBaseUrl: string): InvitePage
     }
   }
 
+  // WireGuard: one file per server, since each server has its own key and address.
+  const hasWg = !!uuid && protocols.includes('wireguard') && !!wireguardConf(email);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { otherServers } = require('./nodes') as typeof import('./nodes');
+  const wgOthers = hasWg
+    ? otherServers().filter(o => wireguardConf(email, o.link)).map(o => ({ label: o.label, url: `${subBaseUrl}/api/wg-config/${uuid}?server=${encodeURIComponent(o.label)}` }))
+    : [];
+
   return {
     state,
     token,
@@ -345,9 +354,8 @@ export function getInvitePageData(token: string, subBaseUrl: string): InvitePage
     directLink,
     // Only expose the WG download when an actual peer config exists for this user,
     // so the button never points at a 404.
-    wgConfigUrl: uuid && protocols.includes('wireguard') && wireguardConf(email)
-      ? `${subBaseUrl}/api/wg-config/${uuid}`
-      : undefined,
+    wgConfigUrl: hasWg ? `${subBaseUrl}/api/wg-config/${uuid}` : undefined,
+    wgOthers: wgOthers.length ? wgOthers : undefined,
   };
 }
 

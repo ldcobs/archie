@@ -5,6 +5,8 @@ import { loadMeta, patchMeta } from '@/lib/user-meta';
 import { stableProtocols, toClashYaml, toSingBoxJson } from '@/lib/sub-formats';
 import { goneKeyResponse, resolveKeyAccess } from '@/lib/key-access';
 import { currentPin, pinRing, profileMode } from '@/lib/route-pin';
+import { linkable, type OtherServer } from '@/lib/link-server';
+import { offeredProtocols, otherServers, serverRole } from '@/lib/nodes';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,7 +99,11 @@ export async function GET(
     ? `${meta.displayName} - ${serverConfig.brandName}`
     : `${client.email} - ${serverConfig.brandName}`;
 
-  const offered: string[] = meta?.protocols?.length ? meta.protocols : ['vless-reality'];
+  const assigned: string[] = meta?.protocols?.length ? meta.protocols : ['vless-reality'];
+  // On a node the key details are the main's: of the key's protocols, this
+  // server lists as its own only the ones it offers itself.
+  const here = serverRole() === 'node' ? new Set(offeredProtocols()) : null;
+  const offered = here ? assigned.filter(p => here.has(p)) : assigned;
   // Keys with a profile mode (see route-pin.ts): "spread" gets every distinct
   // route except Hysteria2 and leaves the choice to the app's own testing;
   // "one-route" gets the single route the server has chosen. Both ask the
@@ -114,6 +120,15 @@ export async function GET(
     : null;
   const spread = mode === 'spread' ? pinRing(offered) : [];
   const protocols: string[] = pin ? [pin.route] : spread.length ? spread : offered;
+  // The other servers that carry this key (lib/nodes.ts): their routes follow
+  // this server's, so the app holds every server and moves between them by
+  // itself. A key held to one route keeps that single route.
+  const others: OtherServer[] = mode === 'one-route' ? [] : otherServers()
+    .map(o => {
+      const there = assigned.filter(p => o.protocols.includes(p) && linkable(p, o.link));
+      return { ...o, protocols: mode === 'spread' ? pinRing(there) : there };
+    })
+    .filter(o => o.protocols.length > 0);
   const uris = (stable ? stableProtocols(protocols) : protocols)
     .map(p => {
       const name = PROTOCOL_NAMES[p] ?? p;
@@ -121,6 +136,12 @@ export async function GET(
       return protocolUri(p, uuid, serverLabel, client.email);
     })
     .filter((u): u is string => u !== null);
+  for (const o of others) {
+    for (const p of stable ? stableProtocols(o.protocols) : o.protocols) {
+      const uri = protocolUri(p, uuid, `${label} · ${o.label} · ${PROTOCOL_NAMES[p] ?? p}`, client.email, o.link);
+      if (uri) uris.push(uri);
+    }
+  }
 
   const userinfoParts: string[] = [];
   if (meta?.trafficLimitGB && meta.trafficLimitGB > 0) {
@@ -140,7 +161,7 @@ export async function GET(
   };
 
   if (format === 'clash') {
-    const yaml = toClashYaml(protocols, uuid, displayName, client.email, { stable });
+    const yaml = toClashYaml(protocols, uuid, displayName, client.email, { stable, others });
     return new NextResponse(yaml, {
       headers: {
         ...commonHeaders,
@@ -151,7 +172,7 @@ export async function GET(
   }
 
   if (format === 'singbox') {
-    const json = toSingBoxJson(protocols, uuid, displayName, client.email, { stable });
+    const json = toSingBoxJson(protocols, uuid, displayName, client.email, { stable, others });
     return new NextResponse(json, {
       headers: {
         ...commonHeaders,

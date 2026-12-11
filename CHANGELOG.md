@@ -3,6 +3,59 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.16 — 2026-12-11
+
+**Several servers with one set of keys (Preview), and a fix for the CDN
+WebSocket routes on installs with a domain.**
+
+Fixed:
+
+- **The WebSocket routes work on an install with a domain.** On installs made
+  with a domain (Cloudflare or direct TLS), the three WebSocket routes
+  (VLESS, VMess and Trojan over WebSocket) answered "not found": the web
+  server did not pass the server's name on to the VPN service. No key could
+  connect through them. New installs are correct, and **an upgrade corrects
+  an existing install**: it changes exactly those three lines of your web
+  server configuration and reloads the web server. Installs without a domain
+  were not affected.
+
+New, marked **Preview** in the menu (it works on our own servers; treat it as
+new):
+
+- **Multi-Server.** A second Archie server can join the first one as a
+  *node*. The first server (the *main*) sends its keys to every node each
+  minute, so the same keys work on all of them and you manage them in one
+  place. On the main, open **Multi-Server**, add a node, and run the command
+  it shows once on the other server (which must already have Archie
+  installed). See "Several servers" in the install and operations guide.
+- **One profile for all servers.** A key's profile lists the routes of the
+  main and of every node. Devices get the new routes the next time the app
+  refreshes the profile; no new link is needed. A node that is blocked or not
+  reached for ten minutes is left out.
+- **Hysteria2 and WireGuard on nodes.** Hysteria2 works on a node as soon as
+  it joins. WireGuard clients of the main are sent to every node; each server
+  has its own WireGuard file for a client, offered on the invite page.
+- **Take over when the main is down.** With a takeover password set, a node
+  can be promoted to main from its own dashboard, and the old main can take
+  the role back later.
+- **Versions.** The Multi-Server page shows the version each server runs and
+  warns when they differ. Upgrade each server on its own, the main first.
+
+Changed:
+
+- **Update notice.** When a newer Archie release exists, the menu shows
+  "Update" next to Packages and the Dashboard page shows one line. For this
+  the dashboard asks GitHub for the newest release number while you are
+  signed in (at most every 12 hours; nothing about your server is sent).
+  `UPDATE_CHECK=off` turns it off.
+- **Gateways** is marked Preview in the menu.
+- **WireGuard files** take the server's key, port and address from the
+  server itself.
+
+Not yet tested by us: a fresh install and an upgrade of this version on a
+blank server (the same code runs on our own two servers); the gRPC routes
+through a CDN.
+
 ## v0.1.15 — 2026-12-10
 
 **Fixes for installs that use a domain (Cloudflare or direct TLS), and two API

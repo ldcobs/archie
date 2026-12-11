@@ -13,7 +13,9 @@ function isPublicApi(pathname: string) {
     /^\/api\/wg-config\/[^/]+$/.test(pathname) ||
     /^\/api\/invite\/page\/[^/]+$/.test(pathname) ||
     /^\/api\/invite\/qr\/[^/]+$/.test(pathname) ||
-    /^\/api\/invite\/redeem$/.test(pathname);
+    /^\/api\/invite\/redeem$/.test(pathname) ||
+    // Driven by the main server with its own token, never by a browser session.
+    /^\/api\/node\/[a-z]+$/.test(pathname);
 }
 
 // Public end-user pages — reachable without an admin session

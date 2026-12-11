@@ -149,7 +149,7 @@ export default function ServerPageClient() {
     if (data) {
       const expiredKeys = data.active?.filter(u => u.expired) ?? [];
       if (expiredKeys.length > 0) items.push({ level: 'warn', title: t(expiredKeys.length > 1 ? 'server.actExpiredMany' : 'server.actExpiredOne', { n: String(expiredKeys.length) }), detail: t('server.actExpiredDetail'), href: '/keys' });
-      const unblocked = data.ssh_threats?.filter(th => !th.banned && !th.perm_blocked && th.count >= 10) ?? [];
+      const unblocked = data.ssh_threats?.filter(th => th.kind !== 'firewall' && !th.banned && !th.perm_blocked && th.count >= 10) ?? [];
       if (unblocked.length > 0) items.push({ level: 'warn', title: t(unblocked.length > 1 ? 'server.actAttackersMany' : 'server.actAttackersOne', { n: String(unblocked.length) }), detail: t('server.actAttackersDetail', { list: unblocked.map(th => `${th.ip} (${th.count})`).join(', '), page: t('sidebar.navSecurity'), button: t('security.blockIp') }), href: '/security' });
     }
     return items;

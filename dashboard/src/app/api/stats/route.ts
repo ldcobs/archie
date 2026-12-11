@@ -3,7 +3,9 @@ import { requireApiRole } from '@/lib/auth';
 import { listAllClients, emailToUuid, getVpnProtocol } from '@/lib/xray-config';
 import { buildUserStats, getHourlyBuckets, getUniqueIpsHourly, getPrev24hCount } from '@/lib/xray-log';
 import { evaluateDevicePolicy, getPermanentBlocks, reputationSnapshot } from '@/lib/devices';
-import { parseSshThreats, parseFail2ban, getBannedIps, getSshHourly } from '@/lib/threats';
+import { parseThreats, parseFail2ban, getBannedIps, getSshHourly } from '@/lib/threats';
+import { getFirewallActivity } from '@/lib/firewall-activity';
+import { serverConfig } from '@/lib/server-config';
 import { applyProtectionModeToBans, getProtectionMode } from '@/lib/security-policy';
 import { getServerHealth } from '@/lib/health';
 import { loadMeta } from '@/lib/user-meta';
@@ -11,6 +13,7 @@ import { getActiveIps } from '@/lib/live-connections';
 import { loadTrafficStatsWindow, isTimeExpired, isTrafficExceeded } from '@/lib/traffic';
 import { createMockStatsResponse, shouldServeMockData } from '@/lib/mock-data';
 import { runEnforcement } from '@/lib/traffic-enforce';
+import { syncNodesIfStale } from '@/lib/nodes';
 import type { StatsResponse } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -105,6 +108,8 @@ export async function GET(req: NextRequest) {
       if (now - lastEnforcementMs > ENFORCE_INTERVAL_MS) {
         lastEnforcementMs = now;
         runEnforcement().catch(() => {});
+        // Nodes, if any, get the key list again when the last send is old.
+        syncNodesIfStale();
       }
     }
 
@@ -131,10 +136,14 @@ export async function GET(req: NextRequest) {
     destList.sort((a, b) => b.count - a.count);
 
     const [sshThreats, f2bBans, runtimeServiceHealth] = await Promise.all([
-      parseSshThreats(threatWindowSeconds),
+      parseThreats(threatWindowSeconds, serverConfig.serverIp),
       parseFail2ban(),
       getRuntimeServiceHealth(),
     ]);
+
+    // Attempts per hour: failed SSH sign-ins plus what the firewall dropped.
+    const droppedHourly = getFirewallActivity(serverConfig.serverIp).hourly;
+    const attackHourly = getSshHourly().map((b, i) => ({ h: b.h, n: b.n + (droppedHourly[i] ?? 0) }));
 
     const banned = getBannedIps(f2bBans);
     const protectionMode = getProtectionMode();
@@ -145,7 +154,7 @@ export async function GET(req: NextRequest) {
     // data. Awaiting it here (up to 200 external AbuseIPDB calls, cold on every
     // restart) is what made the dashboard hang for seconds after login. Take a
     // cache snapshot now; uncached IPs warm in the background for the next poll.
-    const sshIps = sshThreats.map((t) => t.ip);
+    const sshIps = sshThreats.filter((t) => t.kind !== 'firewall').map((t) => t.ip);
     const sshRep = reputationSnapshot(sshIps);
     for (const t of sshThreats) {
       t.banned = banned.has(t.ip);
@@ -196,7 +205,7 @@ export async function GET(req: NextRequest) {
       perm_blocks: [...permBlocks],
       conns_hourly: getHourlyBuckets(),
       unique_ips_hourly: getUniqueIpsHourly(),
-      ssh_hourly: getSshHourly(),
+      ssh_hourly: attackHourly,
       conns_trend_pct: (() => {
         const prev = getPrev24hCount();
         const curr = stats.reduce((s, u) => s + u.conns_24h, 0);

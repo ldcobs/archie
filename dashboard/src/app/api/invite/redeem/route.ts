@@ -4,6 +4,7 @@ import { addUser, syncUserAcrossInbounds } from '@/lib/xray-config';
 import { upsertMeta } from '@/lib/user-meta';
 import { profileProtocols } from '@/lib/access-profiles';
 import { setKeyPreset } from '@/lib/posture-store';
+import { refuseOnNode } from '@/lib/node-lock';
 
 const VPN_API_BASE  = process.env.VPN_API_INTERNAL_URL ?? 'http://vpn-api-v3:5900';
 const VPN_API_TOKEN = process.env.VPN_API_V3_TOKEN     ?? '';
@@ -21,6 +22,8 @@ async function liveSync(email: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const locked = refuseOnNode();
+  if (locked) return locked;
   const body = await req.json().catch(() => ({}));
   const token = (body.token ?? '').trim();
   const email  = (body.email  ?? '').trim().toLowerCase();

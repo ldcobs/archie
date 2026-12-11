@@ -5,6 +5,7 @@ the page that serves it must require a signed-in account.
 """
 from __future__ import annotations
 
+import re
 import json
 import subprocess
 import sys
@@ -38,14 +39,27 @@ def test_inventory_shape():
 
 
 def test_inventory_is_served_only_through_a_guarded_route():
-    route = (ROOT / "dashboard/src/app/api/software/route.ts").read_text(encoding="utf-8")
-    assert "requireApiRole(req, 'viewer')" in route
-    # The page must fetch it, not import it: an import would put the package
-    # list into a script file that is served without signing in.
     src = ROOT / "dashboard" / "src"
-    importers = [p.relative_to(src).as_posix() for p in src.rglob("*.ts*")
-                 if "software-inventory.json" in p.read_text(encoding="utf-8", errors="ignore")]
-    assert importers == ["app/api/software/route.ts"], importers
+    routes = ["app/api/software/route.ts", "app/api/software/update/route.ts"]
+    for route in routes:
+        assert "requireApiRole(req, 'viewer')" in (src / route).read_text(encoding="utf-8"), route
+    # The page must fetch it, not import it: an import would put the package
+    # list into a script file that is served without signing in. Besides the
+    # two signed-in routes, one server-side file reads it, for the version only.
+    files = {p.relative_to(src).as_posix(): p.read_text(encoding="utf-8", errors="ignore") for p in src.rglob("*.ts*")}
+    importers = sorted(name for name, text in files.items() if "software-inventory.json" in text)
+    assert importers == sorted(routes + ["lib/product-version.ts"]), importers
+    version_file = files["lib/product-version.ts"]
+    assert sorted(re.findall(r"\binventory\.(\w+)", version_file)) == ["json", "version"]
+    # That file, and the server code built on it, stay out of the browser:
+    # a file marked for the browser may take types from them, nothing else.
+    for name, text in files.items():
+        if "'use client'" not in text:
+            continue
+        assert "product-version" not in text, name
+        for line in text.splitlines():
+            if "lib/nodes'" in line and line.lstrip().startswith("import"):
+                assert line.lstrip().startswith("import type"), f"{name}: {line.strip()}"
 
 
 def test_no_high_or_critical_advisory_ships_without_a_written_assessment():

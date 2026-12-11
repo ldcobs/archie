@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import { userProtocolMembership, emailToUuid } from '@/lib/xray-config';
 import { getMetaByUuid, upsertMeta } from '@/lib/user-meta';
+import { refuseOnNode } from '@/lib/node-lock';
 
 // One-shot, idempotent migration: set each user's meta.protocols to their CURRENT
 // actual inbound membership. Makes the assigned-protocols model consistent with
@@ -10,6 +11,8 @@ import { getMetaByUuid, upsertMeta } from '@/lib/user-meta';
 export async function POST(req: NextRequest) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const membership = userProtocolMembership();
   const map = emailToUuid();

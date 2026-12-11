@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
+import PreviewPill from '@/components/PreviewPill';
 import { protocolName } from '@/lib/protocol-catalog';
 import type { AuthRole } from '@/lib/auth-users';
 import type { StatsResponse } from '@/lib/types';
@@ -534,7 +535,7 @@ export default function GatewaysPageClient() {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: -0.5 }}>{t('gateways.title')}</h1>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: -0.5, display: 'flex', alignItems: 'center', gap: 10 }}>{t('gateways.title')}<PreviewPill style={{ letterSpacing: 0 }} /></h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-dim)', maxWidth: 640 }}>{t('gateways.subtitle')}</p>
         </div>
         {canEdit && gateways.length > 0 && !showAdd && (

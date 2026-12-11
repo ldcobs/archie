@@ -542,6 +542,172 @@ def _wg_run(*args):
     )
 
 
+# --- WireGuard clients across servers ---------------------------------------
+# A node carries the same WireGuard clients as its main. The main's dashboard
+# reads them here (wg_info) and sends them with every key list; the node's
+# dashboard gives each client an address inside this server's own WireGuard
+# network and hands the list to wg_sync, which makes the running interface
+# match. Only clients that came from the main are ever removed: a peer made by
+# hand on this server (a gateway, for instance) is left alone.
+WG_SYNCED = '/etc/wireguard/clients.synced'   # present: this server's clients come from its main
+_WG_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$')
+_WG_KEY_RE = re.compile(r'^[A-Za-z0-9+/]{43}=$')
+_WG_IP_RE = re.compile(r'^(?:\d{1,3}\.){3}\d{1,3}$')
+
+
+def _wg_valid_clients(items):
+    """The client list as it may be used, or the reason it is refused."""
+    if not isinstance(items, list):
+        return None, 'clients must be a list'
+    if len(items) > 500:
+        return None, 'too many clients'
+    out, names, pubs, ips = [], set(), set(), set()
+    for c in items:
+        if not isinstance(c, dict):
+            return None, 'each client must be an object'
+        name = str(c.get('name') or '')
+        pub = str(c.get('public') or '')
+        priv = str(c.get('private') or '')
+        psk = str(c.get('psk') or '')
+        ip = str(c.get('ip') or '')
+        if not _WG_NAME_RE.match(name):
+            return None, 'client name not accepted'
+        if not _WG_KEY_RE.match(pub) or not _WG_KEY_RE.match(priv) or (psk and not _WG_KEY_RE.match(psk)):
+            return None, f'keys not accepted for {name}'
+        if not _WG_IP_RE.match(ip) or any(int(p) > 255 for p in ip.split('.')):
+            return None, f'address not accepted for {name}'
+        if name.lower() in names or pub in pubs or ip in ips:
+            return None, f'listed twice: {name}'
+        names.add(name.lower()); pubs.add(pub); ips.add(ip)
+        out.append({'name': name, 'private': priv, 'public': pub, 'psk': psk, 'ip': ip})
+    return out, None
+
+
+def _wg_running():
+    """Public key -> allowed addresses of every peer on the running interface."""
+    peers = {}
+    r = _wg_run('wg', 'show', WG_IF, 'allowed-ips')
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if parts:
+                peers[parts[0]] = parts[1:]
+    return peers
+
+
+def _wg_address():
+    """This server's own WireGuard address with its network, e.g. 10.7.0.1/24, or ''.
+    Read from the one line of the interface file that holds it."""
+    try:
+        for line in open(WG_CONF):
+            m = re.match(r'\s*Address\s*=\s*(\d+\.\d+\.\d+\.\d+/\d+)', line)
+            if m:
+                return m.group(1)
+    except OSError:
+        pass
+    return ''
+
+
+def _wg_apply(clients, gone=(), force=False):
+    """Make the running interface carry `clients`; take the `gone` clients off."""
+    import ipaddress
+    errors = []
+    running = _wg_running()
+    mine = {c['public'] for c in clients}
+    # Addresses held by peers that did not come from the main.
+    taken = {a for k, addrs in running.items() if k not in mine for a in addrs}
+    try:
+        own = ipaddress.ip_interface(_wg_address())
+    except ValueError:
+        return ['this server has no WireGuard address']
+    for c in clients:
+        want = f"{c['ip']}/32"
+        ip = ipaddress.ip_address(c['ip'])
+        if ip not in own.network or ip == own.ip:
+            errors.append(f"{c['name']}: address outside this server's WireGuard network")
+            continue
+        if want in taken:
+            errors.append(f"{c['name']}: address already used by another peer on this server")
+            continue
+        if not force and running.get(c['public']) == [want]:
+            continue
+        args = ['wg', 'set', WG_IF, 'peer', c['public'], 'allowed-ips', want]
+        psk_file = None
+        try:
+            if c.get('psk'):
+                fd, psk_file = _tempfile.mkstemp(suffix='.psk')
+                os.write(fd, c['psk'].encode()); os.close(fd)
+                args += ['preshared-key', psk_file]
+            r = _wg_run(*args)
+            if r.returncode != 0:
+                errors.append(f"{c['name']}: {r.stderr.strip() or 'wg set failed'}"[:200])
+        finally:
+            if psk_file:
+                os.unlink(psk_file)
+    for c in gone:
+        _wg_run('wg', 'set', WG_IF, 'peer', c['public'], 'remove')
+    return errors
+
+
+def wg_info():
+    """This server's WireGuard public key, port, address and clients, for its dashboard."""
+    pub = _wg_run('wg', 'show', WG_IF, 'public-key')
+    port = _wg_run('wg', 'show', WG_IF, 'listen-port')
+    key = pub.stdout.strip() if pub.returncode == 0 else ''
+    address = _wg_address()
+    clients, _err = _wg_valid_clients(_wg_clients())
+    return {
+        'ok': bool(_WG_KEY_RE.match(key)) and bool(address),
+        'publicKey': key if _WG_KEY_RE.match(key) else '',
+        'port': int(port.stdout.strip()) if port.returncode == 0 and port.stdout.strip().isdigit() else 51820,
+        'address': address,
+        'clients': clients or [],
+        'synced': os.path.exists(WG_SYNCED),
+    }
+
+
+def wg_sync(items):
+    """Node side: carry exactly the main's WireGuard clients."""
+    clients, err = _wg_valid_clients(items)
+    if err:
+        return {'ok': False, 'error': err}
+    first = not os.path.exists(WG_SYNCED)
+    old, _ = _wg_valid_clients(_wg_clients())
+    old = old or []
+    keep = {c['public'] for c in clients}
+    # Before the first list from a main, the clients here were made on this
+    # server: their file is kept aside and they stay on the interface.
+    gone = [] if first else [c for c in old if c['public'] not in keep]
+    changed = old != clients
+    try:
+        if first and os.path.exists(WG_CLIENTS) and old:
+            _shutil.copy2(WG_CLIENTS, WG_CLIENTS + '.before-sync')
+        if changed or first:
+            tmp = WG_CLIENTS + '.tmp'
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, (json.dumps(clients, indent=2) + '\n').encode()); os.close(fd)
+            os.replace(tmp, WG_CLIENTS)
+            with open(WG_SYNCED, 'w') as f:
+                f.write(datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ') + '\n')
+        errors = _wg_apply(clients, gone, force=changed)
+    except Exception as e:
+        return {'ok': False, 'error': str(e)[:200]}
+    return {'ok': not errors, 'applied': len(clients) - len(errors), 'removed': len(gone), 'errors': errors[:5]}
+
+
+def _wg_reapply_synced():
+    """After a restart: put the main's clients back on the interface."""
+    if not os.path.exists(WG_SYNCED):
+        return
+    time.sleep(5)
+    clients, _err = _wg_valid_clients(_wg_clients())
+    if clients:
+        try:
+            _wg_apply(clients)
+        except Exception:
+            pass
+
+
 # ---------------------------------------------------------------------------
 # Xray live user management via HandlerService API (adu/rmu) — NO restart.
 # Mirrors the WireGuard nsenter approach: run `xray api` in the host net ns
@@ -1406,6 +1572,12 @@ class Handler(BaseHTTPRequestHandler):
             data["mock_devices"]  = mock_devices
             self._json(200, data)
 
+        elif path == "/vpn-api/wireguard/clients":
+            # Client private keys: for this server's own dashboard only.
+            if not self._require_auth():
+                return
+            self._json(200, wg_info())
+
         elif path == "/vpn-api/gateways":
             if not self._require_auth():
                 return
@@ -1540,7 +1712,7 @@ class Handler(BaseHTTPRequestHandler):
 
         elif path == "/vpn-api/notify":
             # A plain message to the owner's Telegram chat, for events only the
-            # dashboard sees.
+            # dashboard sees (a node that no longer hears its main server).
             import html
             text = str(body.get("text") or "").strip()[:600]
             if not text:
@@ -1563,6 +1735,11 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=telegram_notify, args=(tg_fmt_restart(result),), daemon=True).start()
             self._json(200, result)
 
+
+        elif path == "/vpn-api/wireguard/sync":
+            # Node side of several servers: carry the main's WireGuard clients.
+            result = wg_sync(body.get("clients"))
+            self._json(200 if result.get("ok") else 409, result)
 
         elif path in ("/vpn-api/wireguard/peer/disable", "/vpn-api/wireguard/peer/enable"):
             # body already parsed at the top of do_POST
@@ -1717,6 +1894,7 @@ if __name__ == "__main__":
     auth_status = "ON" if API_AUTH_TOKEN else "OFF - SET API_AUTH_TOKEN"
     print(f"VPN Stats API v3 on :{PORT}  (auth={auth_status})")
     threading.Thread(target=_register_telegram_webhook, daemon=True).start()
+    threading.Thread(target=_wg_reapply_synced, daemon=True).start()
     from vpn_extensions_v3 import start_push_monitor
     start_push_monitor(parse_ssh_threats, parse_fail2ban)
     HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -271,6 +271,10 @@ function text(lang: Lang) {
   const r = lang === 'ru', es = lang === 'es', pt = lang === 'pt';
   return {
     title: r ? 'Серверные входы' : es ? 'Entradas del servidor' : pt ? 'Entradas do servidor' : 'Server Inbounds',
+    noDomain: r ? 'У этого сервера нет домена: nginx не используется, поэтому маршруты, которым нужен домен, не предлагаются, а индикатор nginx на обзоре остаётся красным. Это ожидаемо.'
+      : es ? 'Este servidor no tiene dominio: nginx no se usa, así que las rutas que necesitan un dominio no se ofrecen y la luz de nginx en el resumen queda en rojo. Es lo esperado.'
+      : pt ? 'Este servidor não tem domínio: o nginx não é usado, por isso as rotas que precisam de domínio não são oferecidas e a luz do nginx no resumo fica vermelha. É o esperado.'
+      : 'This server has no domain: nginx is not used, so the routes that need a domain are not offered and the nginx light on the Overview stays red. This is expected.',
     summary: (count: number, live: number, clients: number) => r
       ? `${count} протоколов · ${live} активны · ${clients} назначений клиентам`
       : es ? `${count} protocolos · ${live} activos · ${clients} asignaciones`
@@ -658,6 +662,7 @@ export default function ProtocolCatalogClient({
           <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
             {copy.summary(status.length, liveCount, totalClients)}
           </div>
+          {!DOMAIN && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6, maxWidth: 720 }}>{copy.noDomain}</div>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <div style={{ fontSize: 10, fontWeight: 700, borderRadius: 6, padding: '4px 10px', color: configReadable ? 'var(--green)' : 'var(--red)', background: configReadable ? 'var(--green-dim)' : 'var(--red-dim)', border: `1px solid ${configReadable ? 'rgba(34,200,100,0.2)' : 'rgba(220,80,80,0.2)'}` }}>

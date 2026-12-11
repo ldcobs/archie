@@ -266,7 +266,9 @@ def test_api_restart_is_not_needed_with_prebuilt_images():
 # ── an upgrade corrects the web server configuration of older versions ──
 
 def _old_conf(new: str) -> str:
-    """What 0.1.14 wrote: profile links to the API, the host not passed on."""
+    """What 0.1.14 wrote: profile links to the API, the host not passed on, the
+    WebSocket routes without the server's name."""
+    new = new.replace(' proxy_set_header Host $host; proxy_read_timeout 86400s; }', ' }')
     lines = [l for l in new.split("\n") if "proxy_set_header Host" not in l and "Pass the visitor" not in l]
     return "\n".join(lines).replace(
         "location /v3/api/sub/ { proxy_pass http://archie_dashboard; }",
@@ -292,7 +294,12 @@ def test_nginx_repair_turns_an_old_configuration_into_the_current_one():
             old = _old_conf(new)
             assert "archie_api; }" in old.split("/v3/api/sub/")[1].split("\n")[0]
             assert "proxy_set_header Host" not in old
+            assert old.count('proxy_set_header Connection "upgrade"; }') == 3
             fixed = repair(old)
+            assert fixed.count("proxy_set_header Host $host; proxy_read_timeout 86400s; }") == 3
+            # What 0.1.15 wrote (the first two faults corrected, not the third) is corrected too.
+            v15 = new.replace(' proxy_set_header Host $host; proxy_read_timeout 86400s; }', ' }')
+            assert repair(v15) == new
             assert _no_comments(fixed) == _no_comments(new), (mode, basic_auth)
             assert repair(fixed) == fixed          # running it again changes nothing
             assert repair(new) == new              # a current file is left alone

@@ -119,10 +119,11 @@ Either way, the installer:
   advisories known for those packages when the release was built. The list
   does not update by itself; advisories published later appear after you
   upgrade. Xray, Hysteria2, WireGuard and the operating system are not part
-  of this list. The page also tells you when a newer Archie release exists:
-  for that it asks GitHub for the newest release number (at most every 12
-  hours, only when the page is opened; nothing about your server is sent).
-  Set `UPDATE_CHECK=off` in the dashboard environment to turn this off.
+  of this list. Archie also tells you when a newer release exists (a label
+  in the menu and one line on the Dashboard page): for that the dashboard
+  asks GitHub for the newest release number while you are signed in (at most
+  every 12 hours; nothing about your server is sent). Set `UPDATE_CHECK=off`
+  in the dashboard environment to turn this off.
 - **Sign-in protection (v0.1.12 and later).** After 10 wrong passwords for
   one account within 15 minutes, further attempts for that account are
   refused until the oldest attempt is 15 minutes old. If you are locked out
@@ -136,6 +137,39 @@ Either way, the installer:
   you can turn the lookups off (country, provider and the attack map then
   stay empty for new addresses) or enter a paid ip-api.com key, which moves
   them to HTTPS.
+
+### Several servers (Preview, v0.1.16 and later)
+
+Two or more Archie servers can share one set of keys. One server is the
+**main**: you create and manage keys there. Every other server is a **node**:
+it receives the keys from the main each minute and serves them.
+
+1. Install Archie on the second server as usual (any install mode) and create
+   its owner account.
+2. On the main, open **Multi-Server**, add the node (a name and the address
+   of its dashboard), and copy the command it shows. The command contains a
+   one-time token: treat it like a password.
+3. Run that command once on the second server
+   (`sudo bash install/node-join.sh <token>` from the install directory).
+   Within about two minutes the node shows the main's keys.
+
+What to know:
+
+- **Keys are managed on the main only.** A node's own key list is replaced by
+  the main's when it joins.
+- **One profile.** A key's profile lists the routes of every server; devices
+  pick them up when the app refreshes the profile. WireGuard has one file per
+  server (download them from the invite page). Making a WireGuard client is
+  still done on the main, outside the dashboard.
+- **If the main is down.** Set a takeover password on the main's
+  Multi-Server page beforehand. With it, a node's Multi-Server page offers
+  **Promote to Main**; the old main's page later offers **Take back as
+  main**. Without the password a node keeps serving the keys it has but
+  cannot become main.
+- **Upgrades.** Upgrade each server on its own, the main first. The
+  Multi-Server page warns while versions differ.
+- **Between servers.** Use an `https://` address for a node whenever it has a
+  domain: the key list travels over that connection.
 
 ---
 

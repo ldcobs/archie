@@ -6,6 +6,7 @@ import { apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import { useGlobalSSE } from '@/lib/use-sse';
 import { useI18n } from '@/lib/i18n';
+import { useServerRole } from '@/lib/use-server-role';
 import { protocolColor, protocolName } from '@/lib/protocol-catalog';
 import type { StatsResponse, UserStat } from '@/lib/types';
 import type { AuthUserRecord, AuthRole } from '@/lib/auth-users';
@@ -125,6 +126,9 @@ export default function VpnUsersPageClient() {
   const [sortDir, setSortDir]     = useState<'asc' | 'desc'>('asc');
   const [selected, setSelected]   = useState<UserStat | null>(null);
   const [showNewKey, setShowNewKey] = useState(false);
+  // A node takes its keys from the main server, so it offers no "new key".
+  const serverRole = useServerRole()?.role;
+  const isNode = serverRole === 'node' || serverRole === 'replaced';
   const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Disabled' | 'Expired'>('all');
   const [atRiskOnly, setAtRiskOnly] = useState(false);
   const [pageTab, setPageTab] = useState<'keys' | 'operators' | 'groups'>('keys');
@@ -288,7 +292,7 @@ export default function VpnUsersPageClient() {
                 >
                   {t('ak.newSystemUser')}
                 </button>
-              ) : (
+              ) : isNode ? null : (
                 <button
                   onClick={() => { setSelected(null); setShowNewKey(true); }}
                   style={{ background: 'var(--accent)', color: 'var(--bg)', border: 'none', borderRadius: 7, padding: '8px 15px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}

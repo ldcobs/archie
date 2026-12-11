@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { geolocateBatch, geo, flag } from './geo';
+import { getFirewallSources } from './firewall-activity';
 import type { ThreatEntry, Fail2banEntry } from './types';
 
 const LOG_AUTH = process.env.LOG_AUTH ?? '/var/log/auth.log';
@@ -28,6 +29,36 @@ function tailWithRotated(path: string, size: number): string[] {
 }
 
 const SSH_WINDOW_DEFAULT = 7 * 86400;
+const THREAT_LIST_MAX = 200;
+
+/**
+ * Everyone who tried to get in: failed SSH sign-ins plus the addresses the
+ * firewall turned away on closed ports. The second group is what keeps the
+ * country panels alive on a well-protected server, where a country filter or
+ * a closed port stops an attacker before there is any sign-in to count.
+ * When the list is full, the most active firewall addresses are kept.
+ */
+export async function parseThreats(windowSeconds = SSH_WINDOW_DEFAULT, serverIp = ''): Promise<ThreatEntry[]> {
+  const ssh: ThreatEntry[] = (await parseSshThreats(windowSeconds)).map(t => ({ ...t, kind: 'ssh' as const }));
+  const seen = new Set(ssh.map(t => t.ip));
+  const dropped = getFirewallSources(windowSeconds, serverIp)
+    .filter(s => !seen.has(s.ip))
+    .slice(0, Math.max(0, THREAT_LIST_MAX - ssh.length));
+  await geolocateBatch(dropped.map(s => s.ip));
+  const firewall: ThreatEntry[] = dropped.map(s => ({
+    ip: s.ip,
+    count: s.count,
+    last_seen: new Date(s.lastSeenMs).toISOString(),
+    banned: false,
+    perm_blocked: false,
+    reputation: null,
+    attempts: { users: [], offers: [], ports: s.ports },
+    kind: 'firewall' as const,
+    flag: flag(geo(s.ip).cc),
+    ...geo(s.ip),
+  }));
+  return [...ssh, ...firewall].sort((a, b) => (a.last_seen < b.last_seen ? 1 : a.last_seen > b.last_seen ? -1 : b.count - a.count));
+}
 
 export async function parseSshThreats(windowSeconds = SSH_WINDOW_DEFAULT): Promise<ThreatEntry[]> {
   const now = new Date();

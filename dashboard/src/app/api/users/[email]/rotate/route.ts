@@ -3,6 +3,7 @@ import { requireApiRole } from '@/lib/auth';
 import { rotateUserUuid, emailToUuid } from '@/lib/xray-config';
 import { renameMetaUuid } from '@/lib/user-meta';
 import { serverConfig } from '@/lib/server-config';
+import { refuseOnNode } from '@/lib/node-lock';
 
 // Rotate / regenerate a key: assigns a new UUID across all the user's inbounds
 // (old links die) and migrates the user_meta row to the new UUID.
@@ -12,6 +13,8 @@ export async function POST(
 ) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const { email: rawEmail } = await params;
   const email = decodeURIComponent(rawEmail);

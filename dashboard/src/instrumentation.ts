@@ -32,4 +32,14 @@ export async function register() {
     ];
     console.warn(lines.join('\n')); // intentional startup warning
   }
+
+  // A main sends its key list to its nodes once a minute, also when nobody has
+  // the dashboard open; nodes read a long silence as "the main may be down".
+  // The work is behind a route so that nothing server-only is imported here.
+  // In a container the server listens on the container's own name, not on loopback.
+  const tick = `http://${process.env.HOSTNAME || '127.0.0.1'}:${process.env.PORT ?? 3000}${process.env.NEXT_PUBLIC_BASE_PATH ?? '/v3'}/api/node/tick`;
+  const timer = setInterval(() => {
+    fetch(tick, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => { /* next minute */ });
+  }, 60_000);
+  timer.unref?.();
 }

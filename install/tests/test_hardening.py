@@ -377,3 +377,131 @@ def test_own_domain_rule_goes_away_with_the_last_gateway_key_and_needs_a_name():
     rules = [{"type": "field", "user": ["anna"], "outboundTag": "home"}, *_base_rules()]
     assert keep_no_name(rules) is False          # a server with no name has nothing to protect
     assert rules[0]["user"] == ["anna"]
+
+
+# ── WireGuard clients across servers (api/vpn-api.py) ───────────────────────
+
+def _api_wg(tmp_path):
+    """The WireGuard functions of the API, with the host commands recorded instead of run."""
+    import ast, datetime, json, os, re, shutil, tempfile, time, types
+    src = _read("api/vpn-api.py")
+    tree = ast.parse(src)
+    names = {"_wg_clients", "_wg_valid_clients", "_wg_running", "_wg_address", "_wg_apply", "wg_info", "wg_sync"}
+    keep = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name in names)
+            or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "").startswith("_WG_"))]
+    calls, state = [], {"peers": {}}
+    (tmp_path / "wg0.conf").write_text("[Interface]\nPrivateKey = not-read\nAddress = 10.7.0.1/24\nListenPort = 51820\n")
+
+    def run(*args):
+        calls.append(args)
+        out = ""
+        if args[:3] == ("wg", "show", "wg0") and args[3] == "allowed-ips":
+            out = "".join(f"{k}\t{' '.join(v)}\n" for k, v in state["peers"].items())
+        elif args[:3] == ("wg", "show", "wg0") and args[3] == "public-key":
+            out = "S" * 43 + "=\n"
+        elif args[:3] == ("wg", "show", "wg0") and args[3] == "listen-port":
+            out = "51820\n"
+        elif args[:2] == ("wg", "set"):
+            if "remove" in args:
+                state["peers"].pop(args[4], None)
+            else:
+                state["peers"][args[4]] = [args[args.index("allowed-ips") + 1]]
+        return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+    ns = {"re": re, "json": json, "os": os, "time": time, "datetime": datetime, "_tempfile": tempfile, "_shutil": shutil,
+          "WG_IF": "wg0", "WG_CONF": str(tmp_path / "wg0.conf"), "WG_CLIENTS": str(tmp_path / "clients.json"),
+          "WG_SYNCED": str(tmp_path / "clients.synced"), "_wg_run": run}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "vpn-api.py", "exec"), ns)
+    return ns, calls, state
+
+
+def _wg_client(name, n, ip):
+    key = lambda c: c * 43 + "="
+    return {"name": name, "private": key(chr(ord("a") + n)), "public": key(chr(ord("A") + n)), "psk": key(str(n)), "ip": ip}
+
+
+def test_wireguard_sync_makes_a_node_carry_the_mains_clients(tmp_path):
+    import json, os
+    ns, calls, state = _api_wg(tmp_path)
+    hand_made = "H" * 43 + "="
+    state["peers"][hand_made] = ["10.7.0.9/32"]                       # a peer made by hand on the node
+    anna, boris = _wg_client("anna", 1, "10.7.0.2"), _wg_client("boris", 2, "10.7.0.4")
+
+    info = ns["wg_info"]()
+    assert info["ok"] and info["address"] == "10.7.0.1/24" and info["publicKey"] == "S" * 43 + "=" and info["synced"] is False
+
+    r = ns["wg_sync"]([anna, boris])
+    assert r["ok"] and r["applied"] == 2 and r["removed"] == 0
+    assert state["peers"][anna["public"]] == ["10.7.0.2/32"] and state["peers"][boris["public"]] == ["10.7.0.4/32"]
+    assert json.loads((tmp_path / "clients.json").read_text()) == [anna, boris]
+    assert oct((tmp_path / "clients.json").stat().st_mode & 0o777) == "0o600"
+    assert (tmp_path / "clients.synced").exists() and ns["wg_info"]()["synced"] is True
+    # The preshared key goes through a file that is removed again, never the command line.
+    sets = [c for c in calls if c[:2] == ("wg", "set") and "preshared-key" in c]
+    assert len(sets) == 2 and all(not os.path.exists(c[c.index("preshared-key") + 1]) for c in sets)
+    assert all(anna["psk"] not in c for c in calls)
+
+    # The same list again changes nothing on the interface.
+    calls.clear()
+    assert ns["wg_sync"]([anna, boris])["ok"]
+    assert not [c for c in calls if c[:2] == ("wg", "set")]
+
+    # A peer lost from the interface (WireGuard restarted) is put back by the next list.
+    state["peers"].pop(anna["public"])
+    assert ns["wg_sync"]([anna, boris])["ok"] and anna["public"] in state["peers"]
+
+    # A client the main no longer has comes off; the hand-made peer stays.
+    r = ns["wg_sync"]([boris])
+    assert r["ok"] and r["removed"] == 1
+    assert anna["public"] not in state["peers"] and hand_made in state["peers"]
+
+    # An empty list takes off the main's clients only.
+    assert ns["wg_sync"]([])["ok"]
+    assert list(state["peers"]) == [hand_made]
+
+
+def test_wireguard_sync_leaves_what_was_made_on_the_server(tmp_path):
+    import json
+    ns, calls, state = _api_wg(tmp_path)
+    local = _wg_client("local", 5, "10.7.0.5")
+    (tmp_path / "clients.json").write_text(json.dumps([local]))
+    state["peers"][local["public"]] = ["10.7.0.5/32"]
+    anna = _wg_client("anna", 1, "10.7.0.2")
+    clash = _wg_client("clash", 3, "10.7.0.5")          # the address the local client holds
+    outside = _wg_client("outside", 4, "10.8.0.7")      # not in this server's network
+    own = _wg_client("own", 6, "10.7.0.1")              # the server's own address
+
+    r = ns["wg_sync"]([anna, clash, outside, own])
+    assert r["ok"] is False and r["applied"] == 1 and r["removed"] == 0 and len(r["errors"]) == 3
+    assert state["peers"][local["public"]] == ["10.7.0.5/32"]          # first list: nothing made here is removed
+    assert json.loads((tmp_path / "clients.json.before-sync").read_text()) == [local]
+    assert set(state["peers"]) == {local["public"], anna["public"]}
+
+
+def test_wireguard_sync_refuses_a_list_it_cannot_trust(tmp_path):
+    ns, calls, state = _api_wg(tmp_path)
+    good = _wg_client("anna", 1, "10.7.0.2")
+    for bad in (
+        "not a list",
+        [dict(good, name="a b; rm -rf /")],
+        [dict(good, public="short")],
+        [dict(good, private="x" * 44)],
+        [dict(good, ip="10.7.0.2/0")],
+        [dict(good, ip="999.1.1.1")],
+        [good, dict(_wg_client("anna", 2, "10.7.0.3"))],          # the same name twice
+        [good, dict(_wg_client("boris", 2, "10.7.0.2"))],         # the same address twice
+    ):
+        r = ns["wg_sync"](bad)
+        assert r["ok"] is False and r["error"], bad
+    assert not [c for c in calls if c[:2] == ("wg", "set")]
+    assert not (tmp_path / "clients.json").exists()
+
+
+def test_wireguard_routes_need_the_api_token():
+    api = _read("api/vpn-api.py")
+    get = api.split('elif path == "/vpn-api/wireguard/clients":')[1][:200]
+    assert "self._require_auth()" in get
+    post = api.split("def do_POST(self):")[1]
+    assert post.index("self._require_auth()") < post.index('"/vpn-api/wireguard/sync"')
+    # The interface file holds the server's private key: only its Address line is read.
+    assert api.count("open(WG_CONF)") == 1 and "Address" in api.split("open(WG_CONF)")[1][:120]

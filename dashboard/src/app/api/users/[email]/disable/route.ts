@@ -4,6 +4,7 @@ import { removeUser, restoreUser, emailToUuid } from '@/lib/xray-config';
 import { upsertMeta, getMetaByUuid } from '@/lib/user-meta';
 import { evaluateBlock, resetMonthUsage } from '@/lib/traffic-enforce';
 import fs from 'fs';
+import { refuseOnNode } from '@/lib/node-lock';
 
 interface Resolution {
   newExpiresAt?: string;   // ISO date — extend/replace expiry
@@ -68,6 +69,8 @@ export async function POST(
 ) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const { email: rawEmail } = await params;
   const email = decodeURIComponent(rawEmail);

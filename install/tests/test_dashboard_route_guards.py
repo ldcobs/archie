@@ -24,6 +24,9 @@ PUBLIC = {
     ("invite/redeem", "POST"),       # invitation token in the body
     ("sub/[token]", "GET"),          # subscription token in the path
     ("wg-config/[token]", "GET"),    # WireGuard config token in the path
+    ("node/sync", "POST"),           # per-node bearer token; 404 unless the server was joined as a node
+    ("node/adopt", "POST"),          # takeover password, attempts limited; 404 unless the server is a node
+    ("node/tick", "POST"),           # the server's own one-minute call; takes no input, only makes a due send happen
 }
 
 _HANDLER = re.compile(r"(?m)^export (?:async )?function (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b")
@@ -64,7 +67,7 @@ def test_middleware_lets_only_known_paths_through_without_a_session():
     src = (API.parents[1] / "middleware.ts").read_text(encoding="utf-8")
     public_api = re.search(r"function isPublicApi\(.*?\n}\n", src, re.S).group(0)
     patterns = sorted(re.findall(r"/\^?\\?/?api[^\s)]*|'/api/[^']*'", public_api))
-    assert len(patterns) == 6, patterns
+    assert len(patterns) == 7, patterns
 
 
 def test_image_optimisation_service_is_off_and_refused():
@@ -85,3 +88,25 @@ def test_next_is_not_on_a_release_line_with_known_critical_advisories():
     lock = json.loads((API.parents[2] / "package-lock.json").read_text(encoding="utf-8"))
     version = tuple(int(x) for x in lock["packages"]["node_modules/next"]["version"].split(".")[:3])
     assert version >= (16, 4, 6), version
+
+
+def test_node_route_refuses_before_it_reads_anything():
+    """The node route is reachable without a session, so its own two checks must come first."""
+    src = (API / "node" / "sync" / "route.ts").read_text(encoding="utf-8")
+    role, token, body, apply_ = (src.index(m) for m in ("nodeRole()", "tokenMatches(", "req.json()", "applyKeySyncLive("))
+    assert role < token < body < apply_
+    assert "status: 404" in src[role:token] and "status: 401" in src[token:body]
+
+
+def test_node_adopt_refuses_before_it_reads_anything():
+    """Reachable without a session: not-a-node and the attempt limit come before the body."""
+    src = (API / "node" / "adopt" / "route.ts").read_text(encoding="utf-8")
+    role, limit, body, adopt = (src.index(m) for m in ("nodeRole()", "loginRetryAfterSeconds(", "req.json()", "adoptNewMain("))
+    assert role < limit < body < adopt
+    assert "status: 404" in src[role:limit] and "status: 429" in src[limit:body]
+    assert "recordLoginFailure(" in src[adopt:]
+
+
+def test_node_tick_takes_no_input():
+    src = (API / "node" / "tick" / "route.ts").read_text(encoding="utf-8")
+    assert "export async function POST()" in src and "req" not in src.split("export async function POST()")[1]

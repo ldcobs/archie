@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import { addUser, syncUserAcrossInbounds } from '@/lib/xray-config';
 import { upsertMeta } from '@/lib/user-meta';
+import { refuseOnNode } from '@/lib/node-lock';
 
 const VPN_API_BASE  = process.env.VPN_API_INTERNAL_URL ?? 'http://vpn-api-v3:5900';
 const VPN_API_TOKEN = process.env.VPN_API_V3_TOKEN     ?? '';
@@ -21,6 +22,8 @@ async function liveSync(action: 'enable' | 'disable', email: string) {
 export async function POST(req: NextRequest) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const body = await req.json().catch(() => ({}));
   const email = (body.email ?? '').trim().toLowerCase();

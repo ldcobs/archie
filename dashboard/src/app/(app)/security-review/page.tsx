@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import useSWR from 'swr';
+import type { FirewallActivity } from '@/lib/firewall-activity';
 import type { Fail2banEntry, ThreatEntry, StatsResponse } from '@/lib/types';
 import { apiUrl, BASE_PATH } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
@@ -10,13 +11,14 @@ import { useTheme } from '@/lib/theme-client';
 import SshCountryAccess from '@/components/SshCountryAccess';
 
 type PolicyMode = 'temp-ban' | 'permanent-deny';
-type ThreatStatus = 'permanent' | 'temp' | 'detected';
+type ThreatStatus = 'permanent' | 'temp' | 'detected' | 'firewall';
 
 interface SecurityResponse {
   threatWindow: '24h' | '7d';
   ssh_threats: ThreatEntry[];
   fail2ban_bans: Fail2banEntry[];
   protection_mode: PolicyMode;
+  firewall?: FirewallActivity;
 }
 
 interface SecurityThresholds {
@@ -124,6 +126,7 @@ function labelStyle(color = 'var(--text-dim)'): CSSProperties {
 function statTone(status: ThreatStatus): CSSProperties {
   if (status === 'permanent') return { color: '#ff8853', background: 'rgba(255,103,82,0.12)', borderColor: 'rgba(255,103,82,0.36)' };
   if (status === 'temp') return { color: '#ffba45', background: 'rgba(255,186,69,0.12)', borderColor: 'rgba(255,186,69,0.28)' };
+  if (status === 'firewall') return { color: '#5fd38d', background: 'rgba(95,211,141,0.10)', borderColor: 'rgba(95,211,141,0.26)' };
   return { color: '#77c6ff', background: 'rgba(74,161,255,0.10)', borderColor: 'rgba(74,161,255,0.22)' };
 }
 
@@ -605,7 +608,7 @@ function RecentAttackersTable({
                   textTransform: 'uppercase',
                 }}
               >
-                {row.status === 'permanent' ? t('security.permanentDeny') : row.status === 'temp' ? t('security.tempBan') : t('security.detected')}
+                {row.status === 'permanent' ? t('security.permanentDeny') : row.status === 'temp' ? t('security.tempBan') : row.status === 'firewall' ? t('security.fwStatus') : t('security.detected')}
               </span>
             </div>
             <div style={{ ...mono(12, 700, 'var(--text-dim)'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -818,6 +821,116 @@ function SecuritySettingsModal({
   );
 }
 
+// Common targets of automated scans, so a port number means something to the reader.
+const PORT_NAMES: Record<number, string> = {
+  21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'Mail', 53: 'DNS', 80: 'HTTP', 81: 'HTTP', 110: 'Mail', 123: 'NTP',
+  135: 'Windows RPC', 139: 'Windows share', 143: 'Mail', 161: 'SNMP', 443: 'HTTPS', 445: 'Windows share',
+  1433: 'SQL Server', 1521: 'Oracle', 1723: 'PPTP', 1900: 'UPnP', 2375: 'Docker', 3306: 'MySQL',
+  3389: 'Remote Desktop', 5060: 'SIP', 5432: 'PostgreSQL', 5555: 'Android debug', 5900: 'VNC', 6379: 'Redis',
+  7547: 'Router admin', 8000: 'Web admin', 8080: 'Web proxy', 8443: 'HTTPS', 8888: 'Web admin',
+  9200: 'Elasticsearch', 11211: 'Memcached', 27017: 'MongoDB',
+};
+
+// What the host firewall dropped in the last 24 hours: attempts that never
+// reached a service, so they appear nowhere else on this page.
+function FirewallPanel({ fw }: { fw?: FirewallActivity }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!fw) return null;
+  const peak = Math.max(1, ...fw.hourly);
+  const cell: CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', borderTop: '1px solid var(--border-subtle)' };
+  // Closed, the header still carries the two numbers that matter.
+  const summary = !fw.available
+    ? t('sec.fwUnavailable')
+    : `${fw.dropped24h.toLocaleString()} ${t('sec.fwDropped')} · ${fw.sources24h.toLocaleString()} ${t('sec.fwSources')} · ${t('security.last24h')}`;
+  return (
+    <section style={{ borderRadius: 12, border: '1px solid var(--border-subtle)', background: 'var(--surface)', marginTop: 12 }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left',
+          padding: '12px 16px', border: 'none', background: 'transparent', cursor: 'pointer',
+          borderBottom: open ? '1px solid var(--border-subtle)' : 'none',
+        }}
+      >
+        <span style={{ ...mono(11, 800, 'var(--text-bright)'), letterSpacing: '0.14em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+          {t('sec.fwTitle')}
+        </span>
+        <span style={{ ...mono(12, 700, fw.available && fw.dropped24h > 0 ? '#ffbb43' : 'var(--text-dim)'), flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {summary}
+        </span>
+        <span aria-hidden style={{ ...mono(12, 800, 'var(--text-dim)') }}>{open ? '▲' : '▼'}</span>
+      </button>
+      {!open ? null : !fw.available ? (
+        <div style={{ ...mono(12, 500, 'var(--text-dim)'), padding: 16 }}>{t('sec.fwUnavailable')}</div>
+      ) : (
+        <div style={{ padding: 16 }}>
+        <div style={{ ...mono(12, 600, 'var(--text-dim)') }}>{t('sec.fwSub')}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 22, marginTop: 12 }}>
+          <div>
+            <div style={{ display: 'flex', gap: 26, alignItems: 'flex-end' }}>
+              <div>
+                <div style={mono(30, 700, '#ffbb43')}>{fw.dropped24h.toLocaleString()}</div>
+                <div style={mono(11, 500, 'var(--text-dim)')}>{t('sec.fwDropped')}</div>
+              </div>
+              <div>
+                <div style={mono(30, 700, 'var(--text-bright)')}>{fw.sources24h.toLocaleString()}</div>
+                <div style={mono(11, 500, 'var(--text-dim)')}>{t('sec.fwSources')}</div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 44, marginTop: 14 }} aria-label={t('sec.fwPerHour')}>
+              {fw.hourly.map((n, i) => (
+                <div
+                  key={i}
+                  title={`${n}`}
+                  style={{ flex: 1, height: `${Math.max(4, Math.round((n / peak) * 100))}%`, borderRadius: 2, background: n > 0 ? '#ffbb43' : 'var(--border-subtle)', opacity: n > 0 ? 0.85 : 1 }}
+                />
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, ...mono(10, 500, 'var(--text-faint)') }}>
+              <span>{t('sec.fw24hAgo')}</span>
+              <span>{t('sec.fwPerHour')}</span>
+              <span>{t('sec.fwNow')}</span>
+            </div>
+            <div style={{ ...mono(10, 500, 'var(--text-faint)'), marginTop: 10, lineHeight: 1.5 }}>{t('sec.fwSampled')}</div>
+          </div>
+          <div>
+            <div style={labelStyle()}>{t('sec.fwTopPorts')}</div>
+            <div style={{ marginTop: 6 }}>
+              {fw.ports.map((p) => (
+                <div key={`${p.proto}:${p.port}`} style={cell}>
+                  <span style={mono(12, 600)}>
+                    {p.port}
+                    <span style={{ color: 'var(--text-faint)' }}>/{p.proto}</span>
+                    {PORT_NAMES[p.port] && <span style={{ color: 'var(--text-dim)', fontWeight: 500 }}> · {PORT_NAMES[p.port]}</span>}
+                  </span>
+                  <span style={mono(12, 600, 'var(--text-dim)')}>{p.n.toLocaleString()}</span>
+                </div>
+              ))}
+              {fw.ports.length === 0 && <div style={mono(12, 500, 'var(--text-dim)')}>{t('sec.fwNone')}</div>}
+            </div>
+          </div>
+          <div>
+            <div style={labelStyle()}>{t('sec.fwTopSources')}</div>
+            <div style={{ marginTop: 6 }}>
+              {fw.sources.map((x) => (
+                <div key={x.ip} style={cell}>
+                  <span style={{ ...mono(12, 600), overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.ip}</span>
+                  <span style={mono(12, 600, 'var(--text-dim)')}>{x.n.toLocaleString()}</span>
+                </div>
+              ))}
+              {fw.sources.length === 0 && <div style={mono(12, 500, 'var(--text-dim)')}>{t('sec.fwNone')}</div>}
+            </div>
+          </div>
+        </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SecurityShell() {
   const { t } = useI18n();
   const [policyMode, setPolicyMode] = useState<PolicyMode>('temp-ban');
@@ -979,7 +1092,8 @@ function SecurityShell() {
   );
   const recentAttackers = useMemo(() => {
     return sshThreats.map((row) => {
-      const status: ThreatStatus = row.perm_blocked ? 'permanent' : row.banned ? 'temp' : 'detected';
+      // An address the firewall dropped never reached a service: it is already stopped.
+      const status: ThreatStatus = row.perm_blocked ? 'permanent' : row.banned ? 'temp' : row.kind === 'firewall' ? 'firewall' : 'detected';
       const reputationScore = row.reputation?.score ?? 0;
       // In the review table, risk should reflect both raw attempt volume and the current enforcement stage.
       const enforcementBias = status === 'permanent' ? 34 : status === 'temp' ? 18 : 0;
@@ -991,6 +1105,7 @@ function SecurityShell() {
       const nextAction =
         status === 'permanent' ? t('security.permanentlyBlocked')
         : status === 'temp' ? t('security.tempBan')
+        : status === 'firewall' ? t('analytics.droppedByFirewall')
         : risk >= 55 ? t('security.nearThreshold')
         : t('security.monitoring');
       return {
@@ -1067,6 +1182,8 @@ function SecurityShell() {
             <SmallStatCard title={t('security.repeatOffenders')} value={String(repeatOffenders)} subtitle={t('sec.upTo7d')} accent="#b47dff" border="rgba(145,88,255,0.56)" icon={<UsersIcon color="#9d69ff" />} />
             <SmallStatCard title={t('security.thresholdProfile')} value={t('sec.attemptsPerWindow', { attempts: thresholdText.attempts, minutes: thresholdText.minutes })} subtitle={t('sec.repeatWithin', { days: thresholdText.repeatDays })} accent="#22d2ff" border="rgba(27,178,255,0.64)" icon={<SlidersIcon color="#17b9ff" />} />
           </div>
+
+          <FirewallPanel fw={data?.firewall} />
 
           <div style={{ display: 'grid', gridTemplateColumns: '0.85fr 2.15fr', gap: 12, marginTop: 12 }}>
             <section style={{ borderRadius: 12, border: '1px solid var(--border-subtle)', overflow: 'hidden', background: 'var(--surface)' }}>

@@ -2,6 +2,7 @@ import { getDb } from './db';
 import { getMetaByUuid, upsertMeta } from './user-meta';
 import { listClients, removeUser, restoreUser } from './xray-config';
 import { rejectDevice, getApprovedIps } from './devices';
+import { nodeRole, nodeUsageBytes, resetNodeUsage } from './nodes';
 
 const VPN_API_URL   = process.env.VPN_API_URL          ?? 'http://vpn-api-v3:5900';
 const VPN_API_TOKEN = process.env.VPN_API_V3_TOKEN     ?? '';
@@ -48,7 +49,8 @@ function sumTrafficGB(email: string, since: string): number {
     FROM traffic_daily
     WHERE email = ? AND day >= ?
   `).get(emailKey, since) as { total: number };
-  return (row?.total ?? 0) / 1e9;
+  // Plus what the key used on this server's nodes, as they last reported it.
+  return ((row?.total ?? 0) + nodeUsageBytes(emailKey, since.slice(0, 7))) / 1e9;
 }
 
 // ── Authoritative block evaluation ────────────────────────────────────────────
@@ -84,10 +86,15 @@ export function resetMonthUsage(email: string): void {
   getDb()
     .prepare('DELETE FROM traffic_daily WHERE email = ? AND day >= ?')
     .run(emailKey, getMonthStart());
+  resetNodeUsage(emailKey, getMonthStart().slice(0, 7));
 }
 
 export async function runEnforcement(): Promise<EnforcementAction[]> {
   const actions: EnforcementAction[] = [];
+  // A node carries the keys its main sends: a key over its limit is taken off
+  // by the main, for every server at once. Removing it here would be undone
+  // by the next key list.
+  if (nodeRole()) return actions;
   const now = new Date().toISOString();
   const monthStart = getMonthStart();
 

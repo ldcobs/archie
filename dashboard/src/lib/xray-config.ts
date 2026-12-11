@@ -3,6 +3,8 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import type { XrayClient, UserDevicePolicy } from './types';
 import { serverConfig } from './server-config';
+import { OWN_LINK, type LinkServer } from './link-server';
+import { wgCached, wgConfText } from './wireguard';
 import { appendLineAtomic, writeJsonFileAtomic, writeTextFileAtomic } from './state-storage';
 
 const XRAY_CFG = process.env.XRAY_CFG ?? '/etc/xray/config.json';
@@ -13,11 +15,6 @@ const DEVICE_FILE = path.join(STATE_DIR, 'device_approvals.json');
 
 // Deployer-specific server values now come from lib/server-config (env-driven).
 const SERVER_IP   = serverConfig.serverIp;
-const SERVER_PORT = serverConfig.serverPort;
-const SERVER_DOMAIN = serverConfig.serverDomain;
-const VLESS_PBK = serverConfig.vlessPbk;
-const VLESS_SID = serverConfig.vlessSid;
-const VLESS_SNI = serverConfig.vlessSni;
 
 type RestartAuditDetails = Record<string, string | number | boolean | undefined>;
 
@@ -49,6 +46,12 @@ function queueRestart(request: RestartRequest): void {
   writeJsonFileAtomic(PENDING_CFG, entry);
 }
 
+// After any change to the configuration, nodes (if this server drives any) are
+// sent the key list again. Loaded on demand: lib/nodes imports this file.
+function tellNodes(): void {
+  import('./nodes').then(m => m.scheduleNodeSync()).catch(() => { /* no nodes module: nothing to tell */ });
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function writeCfg(cfg: any, request: RestartRequest): void {
   try {
@@ -62,6 +65,7 @@ function writeCfg(cfg: any, request: RestartRequest): void {
   JSON.parse(newJson);
   writeTextFileAtomic(XRAY_CFG, newJson);
   queueRestart(request);
+  tellNodes();
 }
 
 // Write config without queuing a cron restart — used for user add/remove where
@@ -75,6 +79,7 @@ function writeCfgOnly(cfg: any): void {
   const newJson = JSON.stringify(cfg, null, 2);
   JSON.parse(newJson);
   writeTextFileAtomic(XRAY_CFG, newJson);
+  tellNodes();
 }
 
 export function listClients(): XrayClient[] {
@@ -86,146 +91,133 @@ export function listClients(): XrayClient[] {
   }
 }
 
-export function vlessUri(uuid: string, label: string): string {
+export function vlessUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_IP}:${SERVER_PORT}` +
+    `vless://${uuid}@${s.ip}:${s.port}` +
     `?encryption=none&flow=xtls-rprx-vision&security=reality` +
-    `&sni=${VLESS_SNI}&fp=chrome&pbk=${VLESS_PBK}&sid=${VLESS_SID}` +
+    `&sni=${s.sni}&fp=chrome&pbk=${s.pbk}&sid=${s.sid}` +
     `&type=tcp#${encodeURIComponent(label)}`
   );
 }
 
-function vmessWsUri(uuid: string, label: string): string {
-  const cfg = { v: '2', ps: label, add: SERVER_DOMAIN, port: SERVER_PORT, id: uuid, aid: 0, net: 'ws', type: 'none', host: SERVER_DOMAIN, path: '/vmess-ws', tls: 'tls', sni: SERVER_DOMAIN, fp: 'chrome' };
+function vmessWsUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  const cfg = { v: '2', ps: label, add: s.domain, port: s.port, id: uuid, aid: 0, net: 'ws', type: 'none', host: s.domain, path: '/vmess-ws', tls: 'tls', sni: s.domain, fp: 'chrome' };
   return `vmess://${Buffer.from(JSON.stringify(cfg)).toString('base64')}`;
 }
 
-function vmessGrpcUri(uuid: string, label: string): string {
-  const cfg = { v: '2', ps: label, add: SERVER_DOMAIN, port: SERVER_PORT, id: uuid, aid: 0, net: 'grpc', type: 'gun', host: SERVER_DOMAIN, path: 'vmess-grpc', tls: 'tls', sni: SERVER_DOMAIN, fp: 'chrome' };
+function vmessGrpcUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  const cfg = { v: '2', ps: label, add: s.domain, port: s.port, id: uuid, aid: 0, net: 'grpc', type: 'gun', host: s.domain, path: 'vmess-grpc', tls: 'tls', sni: s.domain, fp: 'chrome' };
   return `vmess://${Buffer.from(JSON.stringify(cfg)).toString('base64')}`;
 }
 
-function vlessWsUri(uuid: string, label: string): string {
+function vlessWsUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_DOMAIN}:${SERVER_PORT}` +
-    `?encryption=none&security=tls&sni=${SERVER_DOMAIN}&fp=chrome` +
-    `&type=ws&host=${SERVER_DOMAIN}&path=%2Fvless-ws#${encodeURIComponent(label)}`
+    `vless://${uuid}@${s.domain}:${s.port}` +
+    `?encryption=none&security=tls&sni=${s.domain}&fp=chrome` +
+    `&type=ws&host=${s.domain}&path=%2Fvless-ws#${encodeURIComponent(label)}`
   );
 }
 
-function vlessGrpcUri(uuid: string, label: string): string {
+function vlessGrpcUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_DOMAIN}:${SERVER_PORT}` +
-    `?encryption=none&security=tls&sni=${SERVER_DOMAIN}&fp=chrome` +
+    `vless://${uuid}@${s.domain}:${s.port}` +
+    `?encryption=none&security=tls&sni=${s.domain}&fp=chrome` +
     `&type=grpc&serviceName=vless-grpc#${encodeURIComponent(label)}`
   );
 }
 
-function trojanTlsUri(uuid: string, label: string): string {
-  return `trojan://${uuid}@${SERVER_IP}:2053?security=tls&sni=${SERVER_DOMAIN}&fp=chrome&type=tcp&allowInsecure=1#${encodeURIComponent(label)}`;
+function trojanTlsUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  return `trojan://${uuid}@${s.ip}:2053?security=tls&sni=${s.domain}&fp=chrome&type=tcp&allowInsecure=1#${encodeURIComponent(label)}`;
 }
 
-function trojanWsTlsUri(uuid: string, label: string): string {
-  return `trojan://${uuid}@${SERVER_DOMAIN}:${SERVER_PORT}?security=tls&sni=${SERVER_DOMAIN}&fp=chrome&type=ws&path=%2Ftrojan-ws&host=${SERVER_DOMAIN}#${encodeURIComponent(label)}`;
+function trojanWsTlsUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  return `trojan://${uuid}@${s.domain}:${s.port}?security=tls&sni=${s.domain}&fp=chrome&type=ws&path=%2Ftrojan-ws&host=${s.domain}#${encodeURIComponent(label)}`;
 }
 
-const WG_SERVER_PUB = 'z8zdEqTJ6Bx9r6nu+40wRZ8I3YsjEuEyXlXk/CL9AD8=';
-const WG_PORT = 51820;
-const WG_CLIENTS_FILE = process.env.WG_CLIENTS_FILE ?? '/etc/wireguard/clients.json';
-
-export function wireguardConf(email: string): string | null {
-  try {
-    const clients: Array<{ name: string; private: string; public: string; psk: string; ip: string }> =
-      JSON.parse(fs.readFileSync(WG_CLIENTS_FILE, 'utf8'));
-    const name = email.split('@')[0];
-    const c = clients.find(x => x.name === name);
-    if (!c) return null;
-    return [
-      '[Interface]',
-      `PrivateKey = ${c.private}`,
-      `Address = ${c.ip}/24`,
-      'DNS = 1.1.1.1, 8.8.8.8',
-      '',
-      '[Peer]',
-      `PublicKey = ${WG_SERVER_PUB}`,
-      `PresharedKey = ${c.psk}`,
-      `Endpoint = ${SERVER_IP}:${WG_PORT}`,
-      'AllowedIPs = 0.0.0.0/0, ::/0',
-      'PersistentKeepalive = 25',
-    ].join('\n');
-  } catch {
-    return null;
-  }
+/**
+ * The WireGuard configuration of a key's client: for this server, or for
+ * another server of the set (which carries the same clients). The client is
+ * the one named like the key. Null when there is none, or WireGuard values of
+ * that server are not known. Reads the last answer of this server's API
+ * (lib/wireguard.ts); a route that must not miss it awaits wgNow() first.
+ */
+export function wireguardConf(email: string, other?: LinkServer): string | null {
+  const wg = wgCached();
+  const name = email.split('@')[0];
+  const c = wg?.clients.find(x => x.name === name);
+  if (!wg || !c) return null;
+  if (other) return other.wg ? wgConfText(c, other.ip, other.wg) : null;
+  return wgConfText(c, SERVER_IP, { pub: wg.publicKey, port: wg.port, net: wg.address });
 }
 
-function hysteria2Uri(email: string, uuid: string, label: string): string {
+function hysteria2Uri(email: string, uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   const user = email.split('@')[0];
   // insecure=1: like Trojan TLS, this endpoint presents the CDN origin
   // certificate, which client devices do not trust; with insecure=0 every
   // client refused the connection.
-  return `hysteria2://${encodeURIComponent(user)}:${uuid}@${SERVER_IP}:2096?sni=${SERVER_DOMAIN}&insecure=1#${encodeURIComponent(label)}`;
+  return `hysteria2://${encodeURIComponent(user)}:${uuid}@${s.ip}:2096?sni=${s.domain}&insecure=1#${encodeURIComponent(label)}`;
 }
 
-function shadowsocksUri(uuid: string, label: string): string {
+function shadowsocksUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   const userinfo = Buffer.from(`chacha20-ietf-poly1305:${uuid}`).toString('base64');
-  return `ss://${userinfo}@${SERVER_IP}:8388#${encodeURIComponent(label)}`;
+  return `ss://${userinfo}@${s.ip}:8388#${encodeURIComponent(label)}`;
 }
 
-function vlessXhttpUri(uuid: string, label: string): string {
+function vlessXhttpUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_DOMAIN}:${SERVER_PORT}` +
-    `?encryption=none&security=tls&sni=${SERVER_DOMAIN}&fp=chrome` +
-    `&type=xhttp&host=${SERVER_DOMAIN}&path=%2Fvless-xhttp#${encodeURIComponent(label)}`
+    `vless://${uuid}@${s.domain}:${s.port}` +
+    `?encryption=none&security=tls&sni=${s.domain}&fp=chrome` +
+    `&type=xhttp&host=${s.domain}&path=%2Fvless-xhttp#${encodeURIComponent(label)}`
   );
 }
 
-function vmessXhttpUri(uuid: string, label: string): string {
-  const cfg = { v: '2', ps: label, add: SERVER_DOMAIN, port: SERVER_PORT, id: uuid, aid: 0, net: 'xhttp', type: 'none', host: SERVER_DOMAIN, path: '/vmess-xhttp', tls: 'tls', sni: SERVER_DOMAIN, fp: 'chrome' };
+function vmessXhttpUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  const cfg = { v: '2', ps: label, add: s.domain, port: s.port, id: uuid, aid: 0, net: 'xhttp', type: 'none', host: s.domain, path: '/vmess-xhttp', tls: 'tls', sni: s.domain, fp: 'chrome' };
   return `vmess://${Buffer.from(JSON.stringify(cfg)).toString('base64')}`;
 }
 
-function vlessHttpUpgradeUri(uuid: string, label: string): string {
+function vlessHttpUpgradeUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_DOMAIN}:${SERVER_PORT}` +
-    `?encryption=none&security=tls&sni=${SERVER_DOMAIN}&fp=chrome` +
-    `&type=httpupgrade&host=${SERVER_DOMAIN}&path=%2Fvless-hu#${encodeURIComponent(label)}`
+    `vless://${uuid}@${s.domain}:${s.port}` +
+    `?encryption=none&security=tls&sni=${s.domain}&fp=chrome` +
+    `&type=httpupgrade&host=${s.domain}&path=%2Fvless-hu#${encodeURIComponent(label)}`
   );
 }
 
-function vmessHttpUpgradeUri(uuid: string, label: string): string {
-  const cfg = { v: '2', ps: label, add: SERVER_DOMAIN, port: SERVER_PORT, id: uuid, aid: 0, net: 'httpupgrade', type: 'none', host: SERVER_DOMAIN, path: '/vmess-hu', tls: 'tls', sni: SERVER_DOMAIN, fp: 'chrome' };
+function vmessHttpUpgradeUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  const cfg = { v: '2', ps: label, add: s.domain, port: s.port, id: uuid, aid: 0, net: 'httpupgrade', type: 'none', host: s.domain, path: '/vmess-hu', tls: 'tls', sni: s.domain, fp: 'chrome' };
   return `vmess://${Buffer.from(JSON.stringify(cfg)).toString('base64')}`;
 }
 
-function vlessMkcpUri(uuid: string, label: string): string {
+function vlessMkcpUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
   return (
-    `vless://${uuid}@${SERVER_IP}:4500` +
+    `vless://${uuid}@${s.ip}:4500` +
     `?encryption=none&security=none&type=kcp&headerType=none#${encodeURIComponent(label)}`
   );
 }
 
-function vmessMkcpUri(uuid: string, label: string): string {
-  const cfg = { v: '2', ps: label, add: SERVER_IP, port: 4500, id: uuid, aid: 0, net: 'kcp', type: 'none', tls: '' };
+function vmessMkcpUri(uuid: string, label: string, s: LinkServer = OWN_LINK): string {
+  const cfg = { v: '2', ps: label, add: s.ip, port: 4500, id: uuid, aid: 0, net: 'kcp', type: 'none', tls: '' };
   return `vmess://${Buffer.from(JSON.stringify(cfg)).toString('base64')}`;
 }
 
-export function protocolUri(protocolKey: string, uuid: string, label: string, email = ''): string | null {
+export function protocolUri(protocolKey: string, uuid: string, label: string, email = '', s: LinkServer = OWN_LINK): string | null {
   switch (protocolKey) {
-    case 'vless-reality':     return vlessUri(uuid, label);
-    case 'vmess-ws-tls':      return vmessWsUri(uuid, label);
-    case 'vmess-grpc-tls':    return vmessGrpcUri(uuid, label);
-    case 'vless-ws-tls':      return vlessWsUri(uuid, label);
-    case 'vless-grpc-tls':    return vlessGrpcUri(uuid, label);
-    case 'trojan-tls':        return trojanTlsUri(uuid, label);
-    case 'trojan-ws-tls':     return trojanWsTlsUri(uuid, label);
-    case 'shadowsocks':       return shadowsocksUri(uuid, label);
-    case 'hysteria2':         return hysteria2Uri(email || uuid, uuid, label);
-    case 'vless-xhttp-tls':   return vlessXhttpUri(uuid, label);
-    case 'vmess-xhttp-tls':   return vmessXhttpUri(uuid, label);
-    case 'vless-httpupgrade': return vlessHttpUpgradeUri(uuid, label);
-    case 'vmess-httpupgrade': return vmessHttpUpgradeUri(uuid, label);
-    case 'vless-mkcp':        return vlessMkcpUri(uuid, label);
-    case 'vmess-mkcp':        return vmessMkcpUri(uuid, label);
+    case 'vless-reality':     return vlessUri(uuid, label, s);
+    case 'vmess-ws-tls':      return vmessWsUri(uuid, label, s);
+    case 'vmess-grpc-tls':    return vmessGrpcUri(uuid, label, s);
+    case 'vless-ws-tls':      return vlessWsUri(uuid, label, s);
+    case 'vless-grpc-tls':    return vlessGrpcUri(uuid, label, s);
+    case 'trojan-tls':        return trojanTlsUri(uuid, label, s);
+    case 'trojan-ws-tls':     return trojanWsTlsUri(uuid, label, s);
+    case 'shadowsocks':       return shadowsocksUri(uuid, label, s);
+    case 'hysteria2':         return hysteria2Uri(email || uuid, uuid, label, s);
+    case 'vless-xhttp-tls':   return vlessXhttpUri(uuid, label, s);
+    case 'vmess-xhttp-tls':   return vmessXhttpUri(uuid, label, s);
+    case 'vless-httpupgrade': return vlessHttpUpgradeUri(uuid, label, s);
+    case 'vmess-httpupgrade': return vmessHttpUpgradeUri(uuid, label, s);
+    case 'vless-mkcp':        return vlessMkcpUri(uuid, label, s);
+    case 'vmess-mkcp':        return vmessMkcpUri(uuid, label, s);
     case 'wireguard':         return null; // served via /api/wg-config
     case 'http':              return null; // local proxy, no share URI
     case 'socks':             return null; // local proxy, no share URI
@@ -439,6 +431,18 @@ export function userProtocolMembership(): Record<string, string[]> {
     }
   } catch { /* config unreadable — return what we have */ }
   return out;
+}
+
+/** The protocols this server offers: one key per inbound that carries users. */
+export function availableProtocolKeys(): string[] {
+  const out = new Set<string>();
+  try {
+    for (const inbound of readCfg().inbounds ?? []) {
+      const key = inboundProtocolKey(inbound);
+      if (key) out.add(key);
+    }
+  } catch { /* config unreadable: nothing offered */ }
+  return [...out].sort();
 }
 
 // Unique clients across EVERY inbound (not just inbounds[0]), keyed by email.

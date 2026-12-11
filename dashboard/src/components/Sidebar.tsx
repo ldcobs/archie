@@ -6,6 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { BASE_PATH, apiUrl } from '@/lib/api-path';
 import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
+import PreviewPill from './PreviewPill';
+import { useUpdateNotice } from '@/lib/use-update-notice';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { useTheme } from '@/lib/theme-client';
 import { useGlobalSSE } from '@/lib/use-sse';
@@ -22,21 +24,23 @@ import {
   IconLogout,
   IconUser,
   IconRoute2,
+  IconServer2,
   IconSun,
   IconMoon,
   IconDeviceMobile,
   IconPackages,
 } from '@tabler/icons-react';
 
-const NAV: { groupKey: string; items: { href: string; Icon: React.ComponentType<{ size?: number; stroke?: number; style?: React.CSSProperties }>; labelKey: string; soon?: boolean; threat?: boolean; pending?: boolean }[] }[] = [
+const NAV: { groupKey: string; items: { href: string; Icon: React.ComponentType<{ size?: number; stroke?: number; style?: React.CSSProperties }>; labelKey: string; soon?: boolean; threat?: boolean; pending?: boolean; preview?: boolean; update?: boolean }[] }[] = [
   { groupKey: 'sidebar.groupOverview', items: [
     { href: '/',            Icon: IconLayoutDashboard, labelKey: 'sidebar.navDashboard' },
     { href: '/connections', Icon: IconPlugConnected,   labelKey: 'sidebar.navConnections' },
   ]},
   { groupKey: 'sidebar.groupVpn', items: [
+    { href: '/nodes',       Icon: IconServer2,         labelKey: 'sidebar.navNodes', preview: true },
     { href: '/vpn-users',   Icon: IconKey,             labelKey: 'sidebar.navVpnUsers' },
     { href: '/inbounds',    Icon: IconArrowsExchange,  labelKey: 'sidebar.navInbounds' },
-    { href: '/gateways',    Icon: IconRoute2,          labelKey: 'sidebar.navGateways' },
+    { href: '/gateways',    Icon: IconRoute2,          labelKey: 'sidebar.navGateways', preview: true },
   ]},
   { groupKey: 'sidebar.groupOps', items: [
     { href: '/security',    Icon: IconShieldLock,      labelKey: 'sidebar.navSecurity', threat: true },
@@ -46,7 +50,7 @@ const NAV: { groupKey: string; items: { href: string; Icon: React.ComponentType<
   { groupKey: 'sidebar.groupConfig', items: [
     { href: '/settings',    Icon: IconSettings,        labelKey: 'sidebar.navSettings' },
     { href: '/clients',     Icon: IconDeviceMobile,    labelKey: 'sidebar.navClients' },
-    { href: '/software',    Icon: IconPackages,        labelKey: 'sidebar.navSoftware' },
+    { href: '/software',    Icon: IconPackages,        labelKey: 'sidebar.navSoftware', update: true },
   ]},
 ];
 
@@ -54,11 +58,12 @@ export default function Sidebar() {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { threatCount, pendingDeviceCount, securityMode: protectionMode } = useGlobalSSE();
+  const updateNotice = useUpdateNotice();
   const [collapsed, setCollapsed] = useState(false);
   const [sessionUser, setSessionUser] = useState<{ displayName?: string; username?: string; role?: string } | null>(null);
   const pathname = usePathname();
   const router = useRouter();
-  const w = collapsed ? 48 : 190;
+  const w = collapsed ? 48 : 232;
 
   useEffect(() => {
     fetchJson<{ user?: { displayName?: string; username?: string; role?: string } }>(apiUrl('/api/auth/session'))
@@ -148,10 +153,11 @@ export default function Sidebar() {
                 padding: '10px 8px 3px', textTransform: 'uppercase',
               }}>{t(groupKey)}</div>
             )}
-            {items.map(({ href, Icon, labelKey, soon, threat, pending }) => {
+            {items.map(({ href, Icon, labelKey, soon, threat, pending, preview, update }) => {
               const active = pathname === href;
               const showThreat = threat && threatCount > 0;
               const showPending = pending && pendingDeviceCount > 0;
+              const showUpdate = update && updateNotice !== null;
               return (
                 <Link key={href} href={soon ? '#' : href} style={{ textDecoration: 'none' }}>
                   <div style={{
@@ -185,6 +191,9 @@ export default function Sidebar() {
                         animation: 'pulse 2s ease-in-out infinite',
                       }} />
                     )}
+                    {showUpdate && collapsed && (
+                      <span style={{ position: 'absolute', top: 4, right: 4, width: 7, height: 7, borderRadius: '50%', background: 'var(--amber)' }} />
+                    )}
                     {showPending && collapsed && (
                       <span style={{
                         position: 'absolute', top: 4, right: showThreat ? 12 : 4,
@@ -195,7 +204,7 @@ export default function Sidebar() {
                     )}
                     {!collapsed && (
                       <>
-                        <span style={{ fontSize: 11.5, fontWeight: 600 }}>{t(labelKey)}</span>
+                        <span title={t(labelKey)} style={{ fontSize: 11.5, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(labelKey)}</span>
                         {showThreat ? (
                           <span style={{
                             marginLeft: 'auto', fontSize: 8.5, fontWeight: 800,
@@ -217,6 +226,17 @@ export default function Sidebar() {
                             background: 'var(--surface-hover)',
                             padding: '1px 5px', borderRadius: 3, letterSpacing: 0.8,
                           }}>{t('sidebar.soon')}</span>
+                        ) : preview ? (
+                          <PreviewPill small style={{ marginLeft: 'auto' }} />
+                        ) : showUpdate ? (
+                          <span
+                            title={t('software.updateBehind').replace('{v}', updateNotice?.latest ?? '')}
+                            style={{
+                              marginLeft: 'auto', flexShrink: 0, fontSize: 9, fontWeight: 600, lineHeight: 1.3,
+                              color: 'var(--amber)', background: 'var(--amber-dim)', border: '1px solid var(--amber)',
+                              padding: '1px 5px', borderRadius: 4, whiteSpace: 'nowrap',
+                            }}
+                          >{t('sidebar.update')}</span>
                         ) : null}
                       </>
                     )}

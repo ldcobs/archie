@@ -95,6 +95,12 @@ def _tls_cert_key(p: Params) -> tuple[str, str]:
 # starting with creating the owner account, is refused as cross-site.
 # A key's profile link (/v3/api/sub/<id>) is answered by the dashboard. The API
 # has no such route: sent there, every profile link answers "not found".
+# Added to each WebSocket route. A location that sets headers of its own does
+# not inherit the server's, so the name has to be passed here too: Xray's
+# WebSocket inbounds answer "not found" to a request that does not carry the
+# server's name. The long read timeout keeps an idle tunnel from being cut.
+_WS_TAIL = "proxy_set_header Host $host; proxy_read_timeout 86400s;"
+
 _PASS_HOST = [
     "    # Pass the visitor's host on: the dashboard compares it with the page's.",
     "    proxy_set_header Host $http_host;",
@@ -181,14 +187,16 @@ def build_archie_conf(p: Params) -> str:
     # nginx injecting its own competing opinion on the trailing slash.
     lines.append("    location = /v3 { proxy_pass http://archie_dashboard; }")
     lines.append("    location /v3/ { proxy_pass http://archie_dashboard; }")
+    # The bare name opens the dashboard, on whatever host and port was typed.
+    lines.append("    location = / { return 302 $scheme://$http_host/v3; }")
     lines.append("")
     # WS / gRPC protocol routing to host Xray
     lines.append("    # CDN-fronted protocols → host Xray via ailab bridge")
-    lines.append("    location /vmess-ws { proxy_pass http://%s:10001; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; }" % _HOST)
+    lines.append("    location /vmess-ws { proxy_pass http://%s:10001; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; %s }" % (_HOST, _WS_TAIL))
     lines.append("    location /vmess-grpc { grpc_pass grpc://%s:10002; }" % _HOST)
-    lines.append("    location /vless-ws { proxy_pass http://%s:10004; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; }" % _HOST)
+    lines.append("    location /vless-ws { proxy_pass http://%s:10004; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; %s }" % (_HOST, _WS_TAIL))
     lines.append("    location /vless-grpc { grpc_pass grpc://%s:10005; }" % _HOST)
-    lines.append("    location /trojan-ws { proxy_pass http://%s:10006; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; }" % _HOST)
+    lines.append("    location /trojan-ws { proxy_pass http://%s:10006; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection \"upgrade\"; %s }" % (_HOST, _WS_TAIL))
     lines.append("}")
     lines.append("")
     return "\n".join(lines)

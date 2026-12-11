@@ -1,7 +1,8 @@
 // ── Latest published release ──────────────────────────────────────────────────
 // Asks GitHub which Archie release is the newest, so the Packages page can say
-// when this server is behind. One small request, at most every 12 hours, made
-// only when someone opens that page. UPDATE_CHECK=off turns it off.
+// and the menu can say when this server is behind. One small request, at most
+// every 12 hours, made only while someone is signed in to the dashboard.
+// UPDATE_CHECK=off turns it off.
 
 export const RELEASES_URL = 'https://github.com/ldcobs/archie/releases/latest';
 const API_URL = 'https://api.github.com/repos/ldcobs/archie/releases/latest';

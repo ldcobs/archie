@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireApiRole } from '@/lib/auth';
 import { getMetaByUuid, upsertMeta } from '@/lib/user-meta';
 import { syncUserAcrossInbounds, uuidToEmail } from '@/lib/xray-config';
+import { refuseOnNode } from '@/lib/node-lock';
 
 export async function GET(
   _req: NextRequest,
@@ -22,6 +23,8 @@ export async function PUT(
 ) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const { uuid } = await params;
   const body = await req.json().catch(() => ({}));

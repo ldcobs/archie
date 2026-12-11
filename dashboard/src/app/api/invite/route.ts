@@ -4,6 +4,7 @@ import { createInviteToken, listInviteSummaries, recordInviteDelivery } from '@/
 import { sendInviteEmail } from '@/lib/email';
 import { isSmtpConfigured } from '@/lib/smtp-config';
 import { inviteBaseUrl } from '@/lib/invite-url';
+import { refuseOnNode } from '@/lib/node-lock';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -16,6 +17,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireApiRole(req, 'admin');
   if ('response' in auth) return auth.response;
+  const locked = refuseOnNode();
+  if (locked) return locked;
 
   const body = await req.json().catch(() => ({}));
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);

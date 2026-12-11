@@ -57,7 +57,7 @@ services:
       - ailab
 
   vpn-api-v3:
-    image: ${ARCHIE_IMAGE_PREFIX:-ghcr.io/ldcobs}/archie-api:${ARCHIE_VERSION:-0.1.15}
+    image: ${ARCHIE_IMAGE_PREFIX:-ghcr.io/ldcobs}/archie-api:${ARCHIE_VERSION:-0.1.16}
     container_name: vpn-api-v3
     restart: unless-stopped
     pid: "host"
@@ -102,7 +102,7 @@ services:
       - "127.0.0.1:5901:5900"
 
   vpn-dashboard-v3:
-    image: ${ARCHIE_IMAGE_PREFIX:-ghcr.io/ldcobs}/archie-dashboard:${ARCHIE_VERSION:-0.1.15}
+    image: ${ARCHIE_IMAGE_PREFIX:-ghcr.io/ldcobs}/archie-dashboard:${ARCHIE_VERSION:-0.1.16}
     container_name: vpn-dashboard-v3
     restart: unless-stopped
     pid: "host"

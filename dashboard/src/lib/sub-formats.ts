@@ -1,102 +1,95 @@
 import { serverConfig } from './server-config';
+import { OWN_LINK, linkable, type LinkServer, type OtherServer } from './link-server';
 
-const {
-  serverIp: IP,
-  serverPort: PORT,
-  serverDomain: DOMAIN,
-  vlessPbk: PBK,
-  vlessSid: SID,
-  vlessSni: SNI,
-  brandName: BRAND,
-} = serverConfig;
+const BRAND = serverConfig.brandName;
 
 // ── Proxy object builders ─────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ProxyMap = Record<string, any>;
 
-function clashProxy(protocol: string, uuid: string, name: string, email: string): ProxyMap | null {
+function clashProxy(protocol: string, uuid: string, name: string, email: string, s: LinkServer = OWN_LINK): ProxyMap | null {
   const user = email.split('@')[0] || email;
   switch (protocol) {
     case 'vless-reality':
       return {
         name, type: 'vless',
-        server: IP, port: PORT, uuid,
+        server: s.ip, port: s.port, uuid,
         flow: 'xtls-rprx-vision',
-        tls: true, servername: SNI,
-        'reality-opts': { 'public-key': PBK, 'short-id': SID },
+        tls: true, servername: s.sni,
+        'reality-opts': { 'public-key': s.pbk, 'short-id': s.sid },
         'client-fingerprint': 'chrome',
       };
     case 'vmess-ws-tls':
       return {
         name, type: 'vmess',
-        server: DOMAIN, port: PORT, uuid, alterId: 0, cipher: 'auto',
-        tls: true, servername: DOMAIN, 'client-fingerprint': 'chrome',
-        'ws-opts': { path: '/vmess-ws', headers: { Host: DOMAIN } },
+        server: s.domain, port: s.port, uuid, alterId: 0, cipher: 'auto',
+        tls: true, servername: s.domain, 'client-fingerprint': 'chrome',
+        'ws-opts': { path: '/vmess-ws', headers: { Host: s.domain } },
       };
     case 'vmess-grpc-tls':
       return {
         name, type: 'vmess',
-        server: DOMAIN, port: PORT, uuid, alterId: 0, cipher: 'auto',
-        tls: true, servername: DOMAIN, network: 'grpc',
+        server: s.domain, port: s.port, uuid, alterId: 0, cipher: 'auto',
+        tls: true, servername: s.domain, network: 'grpc',
         'grpc-opts': { 'grpc-service-name': 'vmess-grpc' },
       };
     case 'trojan-tls':
       return {
         name, type: 'trojan',
-        server: IP, port: 2053, password: uuid,
-        sni: DOMAIN, 'client-fingerprint': 'chrome', 'skip-cert-verify': true,
+        server: s.ip, port: 2053, password: uuid,
+        sni: s.domain, 'client-fingerprint': 'chrome', 'skip-cert-verify': true,
       };
     case 'trojan-ws-tls':
       return {
         name, type: 'trojan',
-        server: DOMAIN, port: PORT, password: uuid,
-        sni: DOMAIN, 'client-fingerprint': 'chrome',
-        'ws-opts': { path: '/trojan-ws', headers: { Host: DOMAIN } },
+        server: s.domain, port: s.port, password: uuid,
+        sni: s.domain, 'client-fingerprint': 'chrome',
+        'ws-opts': { path: '/trojan-ws', headers: { Host: s.domain } },
       };
     case 'vless-ws-tls':
       return {
         name, type: 'vless',
-        server: DOMAIN, port: PORT, uuid,
-        tls: true, servername: DOMAIN, 'client-fingerprint': 'chrome',
-        'ws-opts': { path: '/vless-ws', headers: { Host: DOMAIN } },
+        server: s.domain, port: s.port, uuid,
+        tls: true, servername: s.domain, 'client-fingerprint': 'chrome',
+        'ws-opts': { path: '/vless-ws', headers: { Host: s.domain } },
       };
     case 'vless-grpc-tls':
       return {
         name, type: 'vless',
-        server: DOMAIN, port: PORT, uuid,
-        tls: true, servername: DOMAIN, network: 'grpc',
+        server: s.domain, port: s.port, uuid,
+        tls: true, servername: s.domain, network: 'grpc',
         'grpc-opts': { 'grpc-service-name': 'vless-grpc' },
       };
     case 'shadowsocks':
       return {
         name, type: 'ss',
-        server: IP, port: 8388,
+        server: s.ip, port: 8388,
         cipher: 'chacha20-ietf-poly1305', password: uuid,
       };
     case 'hysteria2':
       return {
         name, type: 'hysteria2',
-        server: IP, port: 2096, password: `${user}:${uuid}`,
-        sni: DOMAIN,
+        server: s.ip, port: 2096, password: `${user}:${uuid}`,
+        sni: s.domain,
       };
     // ── New transports ────────────────────────────────────────────────────────
     // XHTTP: supported by Mihomo (Clash.Meta) as the `xhttp` network type.
     case 'vless-xhttp-tls':
       return {
         name, type: 'vless',
-        server: DOMAIN, port: PORT, uuid,
-        tls: true, servername: DOMAIN, 'client-fingerprint': 'chrome',
+        server: s.domain, port: s.port, uuid,
+        tls: true, servername: s.domain, 'client-fingerprint': 'chrome',
         network: 'xhttp',
-        'xhttp-opts': { path: '/vless-xhttp', host: DOMAIN, mode: 'auto' },
+        'xhttp-opts': { path: '/vless-xhttp', host: s.domain, mode: 'auto' },
       };
     case 'vmess-xhttp-tls':
       return {
         name, type: 'vmess',
-        server: DOMAIN, port: PORT, uuid, alterId: 0, cipher: 'auto',
-        tls: true, servername: DOMAIN, 'client-fingerprint': 'chrome',
+        server: s.domain, port: s.port, uuid, alterId: 0, cipher: 'auto',
+        tls: true, servername: s.domain, 'client-fingerprint': 'chrome',
         network: 'xhttp',
-        'xhttp-opts': { path: '/vmess-xhttp', host: DOMAIN, mode: 'auto' },
+        'xhttp-opts': { path: '/vmess-xhttp', host: s.domain, mode: 'auto' },
       };
     // ── Intentionally NOT emitted for Clash ───────────────────────────────────
     //  - *-httpupgrade: Mihomo lists httpupgrade as unsupported and has an open
@@ -111,7 +104,7 @@ function clashProxy(protocol: string, uuid: string, name: string, email: string)
   }
 }
 
-function singboxOutbound(protocol: string, uuid: string, name: string, email: string): ProxyMap | null {
+function singboxOutbound(protocol: string, uuid: string, name: string, email: string, s: LinkServer = OWN_LINK): ProxyMap | null {
   const user = email.split('@')[0] || email;
   const tlsBase = (sni: string) => ({
     enabled: true,
@@ -123,98 +116,98 @@ function singboxOutbound(protocol: string, uuid: string, name: string, email: st
     case 'vless-reality':
       return {
         type: 'vless', tag: name,
-        server: IP, server_port: PORT, uuid,
+        server: s.ip, server_port: s.port, uuid,
         flow: 'xtls-rprx-vision',
         tls: {
-          ...tlsBase(SNI),
-          reality: { enabled: true, public_key: PBK, short_id: SID },
+          ...tlsBase(s.sni),
+          reality: { enabled: true, public_key: s.pbk, short_id: s.sid },
         },
       };
     case 'vmess-ws-tls':
       return {
         type: 'vmess', tag: name,
-        server: DOMAIN, server_port: PORT, uuid, alter_id: 0,
-        transport: { type: 'ws', path: '/vmess-ws', headers: { Host: DOMAIN } },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid, alter_id: 0,
+        transport: { type: 'ws', path: '/vmess-ws', headers: { Host: s.domain } },
+        tls: tlsBase(s.domain),
       };
     case 'vmess-grpc-tls':
       return {
         type: 'vmess', tag: name,
-        server: DOMAIN, server_port: PORT, uuid, alter_id: 0,
+        server: s.domain, server_port: s.port, uuid, alter_id: 0,
         transport: { type: 'grpc', service_name: 'vmess-grpc' },
-        tls: tlsBase(DOMAIN),
+        tls: tlsBase(s.domain),
       };
     case 'trojan-tls':
       return {
         type: 'trojan', tag: name,
-        server: IP, server_port: 2053, password: uuid,
-        tls: { ...tlsBase(DOMAIN), insecure: true },
+        server: s.ip, server_port: 2053, password: uuid,
+        tls: { ...tlsBase(s.domain), insecure: true },
       };
     case 'trojan-ws-tls':
       return {
         type: 'trojan', tag: name,
-        server: DOMAIN, server_port: PORT, password: uuid,
-        transport: { type: 'ws', path: '/trojan-ws', headers: { Host: DOMAIN } },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, password: uuid,
+        transport: { type: 'ws', path: '/trojan-ws', headers: { Host: s.domain } },
+        tls: tlsBase(s.domain),
       };
     case 'vless-ws-tls':
       return {
         type: 'vless', tag: name,
-        server: DOMAIN, server_port: PORT, uuid,
-        transport: { type: 'ws', path: '/vless-ws', headers: { Host: DOMAIN } },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid,
+        transport: { type: 'ws', path: '/vless-ws', headers: { Host: s.domain } },
+        tls: tlsBase(s.domain),
       };
     case 'vless-grpc-tls':
       return {
         type: 'vless', tag: name,
-        server: DOMAIN, server_port: PORT, uuid,
+        server: s.domain, server_port: s.port, uuid,
         transport: { type: 'grpc', service_name: 'vless-grpc' },
-        tls: tlsBase(DOMAIN),
+        tls: tlsBase(s.domain),
       };
     case 'shadowsocks':
       return {
         type: 'shadowsocks', tag: name,
-        server: IP, server_port: 8388,
+        server: s.ip, server_port: 8388,
         method: 'chacha20-ietf-poly1305', password: uuid,
       };
     case 'hysteria2':
       return {
         type: 'hysteria2', tag: name,
-        server: IP, server_port: 2096,
+        server: s.ip, server_port: 2096,
         auth: `${user}:${uuid}`,
-        tls: tlsBase(DOMAIN),
+        tls: tlsBase(s.domain),
       };
     // ── New transports ────────────────────────────────────────────────────────
     // XHTTP: supported by sing-box as the `xhttp` V2Ray-transport type.
     case 'vless-xhttp-tls':
       return {
         type: 'vless', tag: name,
-        server: DOMAIN, server_port: PORT, uuid,
-        transport: { type: 'xhttp', path: '/vless-xhttp', host: DOMAIN },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid,
+        transport: { type: 'xhttp', path: '/vless-xhttp', host: s.domain },
+        tls: tlsBase(s.domain),
       };
     case 'vmess-xhttp-tls':
       return {
         type: 'vmess', tag: name,
-        server: DOMAIN, server_port: PORT, uuid, alter_id: 0,
-        transport: { type: 'xhttp', path: '/vmess-xhttp', host: DOMAIN },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid, alter_id: 0,
+        transport: { type: 'xhttp', path: '/vmess-xhttp', host: s.domain },
+        tls: tlsBase(s.domain),
       };
     // HTTPUpgrade: supported by sing-box as the `httpupgrade` V2Ray-transport
     // type. (Mihomo support is broken — see clashProxy() note — SingBox only.)
     case 'vless-httpupgrade':
       return {
         type: 'vless', tag: name,
-        server: DOMAIN, server_port: PORT, uuid,
-        transport: { type: 'httpupgrade', path: '/vless-hu', host: DOMAIN },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid,
+        transport: { type: 'httpupgrade', path: '/vless-hu', host: s.domain },
+        tls: tlsBase(s.domain),
       };
     case 'vmess-httpupgrade':
       return {
         type: 'vmess', tag: name,
-        server: DOMAIN, server_port: PORT, uuid, alter_id: 0,
-        transport: { type: 'httpupgrade', path: '/vmess-hu', host: DOMAIN },
-        tls: tlsBase(DOMAIN),
+        server: s.domain, server_port: s.port, uuid, alter_id: 0,
+        transport: { type: 'httpupgrade', path: '/vmess-hu', host: s.domain },
+        tls: tlsBase(s.domain),
       };
     // ── Intentionally NOT emitted for sing-box ─────────────────────────────────
     //  - *-mkcp: sing-box does not implement mKCP as a V2Ray transport (it has
@@ -315,17 +308,41 @@ const STABLE_TOLERANCE_MS = 30000;
 
 // ── Public formatters ─────────────────────────────────────────────────────────
 
+/** Formatter options: `others` are the other servers that carry the same key. */
+export interface ProfileOptions { stable?: boolean; others?: OtherServer[] }
+
+// The entries of the other servers, named "<server> · <route>". A name used
+// twice would make a client refuse the whole profile, so a repeat gets a number.
+function otherEntries(
+  opts: ProfileOptions, taken: string[],
+  build: (protocol: string, name: string, link: LinkServer) => ProxyMap | null,
+): ProxyMap[] {
+  const used = new Set(taken);
+  const out: ProxyMap[] = [];
+  for (const o of opts.others ?? []) {
+    const list = (opts.stable ? stableProtocols(o.protocols) : o.protocols).filter(p => linkable(p, o.link));
+    for (const p of list) {
+      let name = `${o.label} · ${PROTO_LABEL[p] ?? p}`;
+      for (let i = 2; used.has(name); i++) name = `${o.label} · ${PROTO_LABEL[p] ?? p} (${i})`;
+      const entry = build(p, name, o.link);
+      if (entry) { used.add(name); out.push(entry); }
+    }
+  }
+  return out;
+}
+
 export function toClashYaml(
   protocolList: string[],
   uuid: string,
   displayName: string,
   email: string,
-  opts: { stable?: boolean } = {},
+  opts: ProfileOptions = {},
 ): string {
   const protocols = opts.stable ? stableProtocols(protocolList) : protocolList;
   const proxies = protocols
     .map(p => clashProxy(p, uuid, `${PROTO_LABEL[p] ?? p}`, email))
     .filter((p): p is ProxyMap => p !== null);
+  proxies.push(...otherEntries(opts, proxies.map(p => p.name as string), (p, name, link) => clashProxy(p, uuid, name, email, link)));
 
   if (proxies.length === 0) return '# No supported protocols for Clash format\n';
 
@@ -364,12 +381,13 @@ export function toSingBoxJson(
   uuid: string,
   displayName: string,
   email: string,
-  opts: { stable?: boolean } = {},
+  opts: ProfileOptions = {},
 ): string {
   const protocols = opts.stable ? stableProtocols(protocolList) : protocolList;
   const outbounds: ProxyMap[] = protocols
     .map(p => singboxOutbound(p, uuid, `${PROTO_LABEL[p] ?? p}`, email))
     .filter((p): p is ProxyMap => p !== null);
+  outbounds.push(...otherEntries(opts, outbounds.map(o => o.tag as string), (p, name, link) => singboxOutbound(p, uuid, name, email, link)));
 
   if (outbounds.length === 0) {
     return JSON.stringify({ outbounds: [] }, null, 2);
