@@ -33,6 +33,14 @@ Taken from a copy running on sample data.
 
 ![Security](docs/public/screenshots/security.jpg)
 
+**Multi-Server** (Preview) — several servers with one set of keys, managed from the main one.
+
+![Multi-Server](docs/public/screenshots/multi-server.jpg)
+
+**Exit Gateways** (Preview) — send chosen keys out to the internet through another device.
+
+![Exit Gateways](docs/public/screenshots/gateways.jpg)
+
 ## Install
 
 You install from your own computer onto a fresh Linux server — any mainstream
