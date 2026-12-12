@@ -42,10 +42,12 @@ install and operations guide, including the way back if you lock yourself out.
 
 How this release was tested: a new install and an upgrade from v0.1.16 on a
 test server in Cloudflare mode, with a self-made certificate and a second
-machine standing in for Cloudflare. **Not tested:** behind Cloudflare itself,
-over IPv6, the setup wizard's last page showing the code, and a server install
-in the no-domain and Direct-TLS modes (for those two only the installer's own
-tests were run).
+machine standing in for Cloudflare; a new install in the no-domain mode through
+the setup wizard, including its last page showing the code; the web port rule
+over IPv6 (with a test network on the server); the new pages in a browser.
+**Not tested:** behind Cloudflare itself, and a server install in the
+Direct-TLS mode (only the installer's own tests were run for it). The full list
+of what was and was not checked is in `docs/public/SECURITY_TESTING.md`.
 
 ## v0.1.16 — 2026-12-11
 

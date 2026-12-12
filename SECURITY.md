@@ -24,6 +24,11 @@ reasonable time for assessment and a fix to be coordinated before any public
 disclosure. We will credit responsible reporters unless they prefer to remain
 anonymous.
 
+## What has been tested
+
+What was security-tested in each release, and what was not, is listed in
+[docs/public/SECURITY_TESTING.md](docs/public/SECURITY_TESTING.md).
+
 ## Scope
 
 In scope:
