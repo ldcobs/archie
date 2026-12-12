@@ -56,7 +56,11 @@ def _pkg_cmds(p: Params) -> tuple[str, str]:
     if rhel:
         mgr = "dnf" if _have("dnf") else "yum"
         return (f"{mgr} -y makecache", f"{mgr} -y install")
-    return ("apt-get update -y", "DEBIAN_FRONTEND=noninteractive apt-get install -y")
+    # A new server often runs its own system update right after first boot and
+    # holds the package lock for a few minutes. Wait for it instead of failing.
+    wait = "-o DPkg::Lock::Timeout=600"
+    return (f"apt-get update -y {wait}",
+            f"DEBIAN_FRONTEND=noninteractive apt-get install -y {wait}")
 
 
 def _have(binary: str) -> bool:
@@ -80,23 +84,25 @@ def _base_packages(p: Params) -> list[str]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-# Files an upgrade must never replace: the live protocol configuration (it
-# holds the server keys and every user) and the certificates beside it.
+# Steps an upgrade must never run: they replace the live protocol configuration
+# (it holds the server keys and every user) and the certificates beside it, or
+# set a first-install default over the operator's own choice.
 _UPGRADE_SKIP = frozenset({
     "xray-config", "hysteria-config", "hysteria-cert", "wg-config",
-    "cf-cert-validate", "cf-origin-cert", "le-issue",
+    "cf-cert-validate", "cf-origin-cert", "le-issue", "ssh-geo-default",
+    "setup-code",
 })
 
 # Paths under the install dir that belong to the running system, not to the
 # release. An upgrade keeps them; rsync never deletes what it excludes.
 _UPGRADE_KEEP = (
-    ".env", "ssh-geo-allow.json", "nginx/", "data/", "state/",
+    ".env", "ssh-geo-allow.json", "web-cloudflare-only.json", "nginx/", "data/", "state/",
     "vpn-api-v3/*.json", "vpn-dashboard-v3/.env.production",
     "vpn-dashboard-v3/data/",
 )
 # Of those, the ones the release also generates: copied only where missing, so
 # an install made by an older version still receives files added since.
-_UPGRADE_SEED = (".env", "ssh-geo-allow.json", "nginx/",
+_UPGRADE_SEED = (".env", "ssh-geo-allow.json", "web-cloudflare-only.json", "nginx/",
                  "vpn-dashboard-v3/.env.production")
 
 
@@ -106,7 +112,7 @@ def _upgrade_backup_step(p: Params) -> Step:
     dest = "/var/backups/archie"
     paths = (
         "/usr/local/etc/xray/config.json /etc/hysteria /etc/wireguard "
-        f"{inst}/.env {inst}/ssh-geo-allow.json {inst}/nginx {inst}/state "
+        f"{inst}/.env {inst}/ssh-geo-allow.json {inst}/web-cloudflare-only.json {inst}/nginx {inst}/state "
         f"{inst}/data/certbot/conf /etc/ssl/cloudflare-origin.pem /etc/ssl/cloudflare-origin.key "
         f"{inst}/vpn-dashboard-v3/.env.production {inst}/vpn-dashboard-v3/data"
     )
@@ -379,6 +385,23 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
         f"systemctl enable {host_units} && systemctl restart {host_units}",
     ))
 
+    # The first account made in the dashboard is the owner. Before the dashboard
+    # starts, leave a code that creating it will ask for, so the person who
+    # installed the server is the one who can. Shown at the end of the install;
+    # the dashboard removes it once the owner exists.
+    code_file = setup_code_path(p)
+    make_code = (
+        "import json,secrets,sys;"
+        "a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';"
+        "c=''.join(secrets.choice(a) for _ in range(12));"
+        "json.dump({'code':'-'.join((c[:4],c[4:8],c[8:]))},open(sys.argv[1],'w'))"
+    )
+    steps.append(Step(
+        "setup-code", "make the one-time code that creating the owner account asks for",
+        f"mkdir -p {os.path.dirname(code_file)} && "
+        f"(umask 077; test -s {code_file} || python3 -c {shlex.quote(make_code)} {code_file})",
+    ))
+
     # ── 7. Docker network + compose stack ─────────────────────────────────
     # (ailab-net is created earlier, in §4, so le-issue's `docker compose run`
     # has it available — it's idempotent, no need to repeat it here.)
@@ -451,6 +474,16 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
         f"{{ rm -f {inst}/geo/geoip.dat.tmp; echo 'note: country database not "
         "downloaded — the SSH country filter will be unavailable'; }",
     ))
+    # A new install does not leave SSH open to the whole world: it is limited to
+    # the country the install is run from, and the operator widens or opens it
+    # on the Security page. Left open when that country cannot be told. Never
+    # on an upgrade, which keeps the operator's own setting.
+    steps.append(Step(
+        "ssh-geo-default", "limit SSH to the country this install is run from (best effort)",
+        f"test -x {inst}/ssh-geo-allow.py && {inst}/ssh-geo-allow.py first-run || "
+        "echo 'note: SSH country filter not set — SSH stays open to all countries'",
+        allow_fail=True,
+    ))
     # Never leave a failing timer behind when the script is absent.
     steps.append(Step(
         "poller-timer", "enable traffic poller if shipped",
@@ -480,6 +513,21 @@ def build_plan(p: Params, staging: Path, *, upgrade: bool = False) -> list[Step]
     ))
 
     return steps
+
+
+def setup_code_path(p: Params) -> str:
+    """Where the dashboard looks for the setup code (its state directory)."""
+    return f"{p.install_dir}/{'state' if p.prebuilt else 'vpn-api-v3'}/setup_code.json"
+
+
+def read_setup_code(p: Params) -> str:
+    """The setup code of a new install, or "" when there is none to show."""
+    import json
+    try:
+        code = json.load(open(setup_code_path(p))).get("code")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return code if isinstance(code, str) else ""
 
 
 def _compose_base(p: Params) -> str:

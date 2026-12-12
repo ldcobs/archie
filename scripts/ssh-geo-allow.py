@@ -14,6 +14,8 @@ from UFW and fail2ban:
     ssh-geo-allow.py status    show whether it is loaded and the drop counters
     ssh-geo-allow.py check IP  say whether an address would be allowed
     ssh-geo-allow.py sync      apply the dashboard's choice if it changed (cron)
+    ssh-geo-allow.py first-run [IP]  new install: allow only the country the
+                                     install is run from (IP, or found by itself)
 
 Host configuration: __ARCHIE_DATA__/ssh-geo-allow.json
     {"countries": ["US", "CA"], "always_allow": ["203.0.113.7", "2001:db8::/32"]}
@@ -113,6 +115,102 @@ def country_networks(path, countries):
                 continue
             found[code].append(ipaddress.ip_network((ip, prefix or 0), strict=False))
     return found
+
+
+def country_of(path, address):
+    """The two-letter country whose ranges hold `address`, or None.
+
+    The database also lists groups that are not countries (company networks,
+    private ranges); only two-letter codes count. The narrowest range wins.
+    """
+    addr = ipaddress.ip_address(address)
+    if not addr.is_global:
+        return None
+    packed, best = addr.packed, (None, -1)
+    data = memoryview(open(path, "rb").read())
+    for field, wire, entry in _fields(data):
+        if field != 1 or wire != 2:
+            continue
+        code = None
+        for f, w, v in _fields(entry):
+            if f == 1 and w == 2:
+                code = bytes(v).decode("ascii", "replace").upper()
+                if len(code) != 2 or not code.isalpha():
+                    break
+            elif f == 2 and w == 2 and code:
+                ip = prefix = None
+                for cf, cw, cv in _fields(v):
+                    if cf == 1 and cw == 2:
+                        ip = bytes(cv)
+                    elif cf == 2 and cw == 0:
+                        prefix = cv
+                if ip is None or len(ip) != len(packed) or (prefix or 0) <= best[1]:
+                    continue
+                if addr in ipaddress.ip_network((ip, prefix or 0), strict=False):
+                    best = (code, prefix or 0)
+    return best[0]
+
+
+def installing_address():
+    """Where the person installing connects from, or None when it is not clear.
+
+    Tried in order: the address handed over by the installer, the SSH session
+    this runs in, and the open SSH connections to this server when they all
+    come from one address.
+    """
+    def usable(text):
+        try:
+            addr = ipaddress.ip_address(text.strip().strip("[]"))
+        except ValueError:
+            return None
+        return str(addr) if addr.is_global else None
+
+    for text in (os.environ.get("ARCHIE_ADMIN_IP", ""),
+                 os.environ.get("SSH_CONNECTION", "").split(" ")[0]):
+        if usable(text):
+            return usable(text)
+    try:
+        out = subprocess.run(["ss", "-tnH", "state", "established", "( sport = :22 )"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    peers = set()
+    for line in out.splitlines():
+        fields = line.split()
+        if fields:
+            peers.add(usable(fields[-1].rsplit(":", 1)[0]))
+    peers.discard(None)
+    return peers.pop() if len(peers) == 1 else None
+
+
+def first_run(address=None):
+    """New install: limit SSH to the country the install is being run from.
+
+    Does nothing when a choice already exists, or when the country cannot be
+    told (private address, no country database): SSH then stays open and the
+    operator decides on the Security page.
+    """
+    if os.path.exists(STATE):
+        print("a choice was already saved in the dashboard — left as it is")
+        return
+    conf = json.load(open(CONF)) if os.path.exists(CONF) else {}
+    if conf.get("enabled") or conf.get("countries"):
+        print("already configured on this server — left as it is")
+        return
+    address = address or installing_address()
+    try:
+        code = country_of(GEOIP, address) if address and os.path.exists(GEOIP) else None
+    except (ValueError, OSError, IndexError):
+        code = None
+    if not code:
+        print("country of the installing address not known — SSH stays open to all countries")
+        return
+    conf.update({"enabled": True, "countries": [code]})
+    tmp = CONF + ".tmp"
+    json.dump(conf, open(tmp, "w"))
+    os.replace(tmp, CONF)
+    enforce(conf)
+    print(f"SSH is limited to {code}; change it on the Security page of the dashboard")
 
 
 def build_sets(conf):
@@ -236,6 +334,9 @@ def main():
     if cmd == "status":
         out = subprocess.run(["nft", "list", "chain", "inet", TABLE, "input"], capture_output=True, text=True)
         print(out.stdout.strip() if out.returncode == 0 else "not loaded")
+        return
+    if cmd == "first-run":
+        first_run(sys.argv[2] if len(sys.argv) > 2 else None)
         return
     conf = load_conf()
     if cmd == "sync":

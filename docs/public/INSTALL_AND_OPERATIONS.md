@@ -82,11 +82,13 @@ Either way, the installer:
 6. Applies firewall rules for exactly the protocols you enabled.
 7. Runs a **post-install self-check** that each service is listening and
    reachable.
-8. Prints the first-run URL.
+8. Prints the first-run URL and, from v0.1.17, a one-time **setup code**.
 
 > The installer creates configuration and cryptographic keys. It does **not**
 > create any default administrator password — the first time you open the
-> dashboard, you create the owner account through a guided setup step.
+> dashboard, you create the owner account through a guided setup step. From
+> v0.1.17 that step asks for the setup code the installer showed, so only the
+> person who installed the server can create the owner account.
 
 ---
 
@@ -94,7 +96,10 @@ Either way, the installer:
 
 1. Open the URL the installer prints (for example,
    `https://your-domain.example/`).
-2. Create the owner account.
+2. Create the owner account. From v0.1.17 the page asks for the **setup
+   code** shown at the end of the install. If you no longer have it, read it
+   on the server: `sudo cat /opt/archie/vpn-api-v3/setup_code.json`. The code
+   is removed once the owner account exists.
 3. Create your first access key, or send an invite.
 4. Optionally configure email delivery (see §6) so invites can be emailed.
 
@@ -137,6 +142,34 @@ Either way, the installer:
   you can turn the lookups off (country, provider and the attack map then
   stay empty for new addresses) or enter a paid ip-api.com key, which moves
   them to HTTPS.
+
+### Closed by default (v0.1.17 and later)
+
+A **new** install starts with two doors closed. An upgrade never changes
+either setting on a server that is already running. Both are on the
+**Security** page.
+
+- **Web port for Cloudflare only** (Cloudflare mode). Visitors reach the
+  dashboard and the web VPN routes through Cloudflare, so the web port on the
+  server (TCP 8443) only has to answer Cloudflare. With this on, the server
+  drops everyone else before they reach the web server. The other VPN ports
+  are not affected. Cloudflare's published address ranges are built in and
+  checked for additions once a week. Switching it needs an admin, and the page
+  refuses to switch it on when you are not coming through Cloudflare yourself.
+  *Way back if the dashboard stops answering:* log in over SSH and run
+  `sudo /opt/archie/web-cloudflare-only.py off`. That opens the port until
+  the server next restarts; then switch it off on the Security page to keep
+  it off.
+- **SSH access by country.** A new install allows SSH only from the country
+  the install was run from. Add countries, or untick the box to open SSH to
+  every country. VPN connections are never filtered by country. If the
+  installer could not tell your country, the filter stays off and the install
+  log says so.
+  *Way back if SSH refuses you:* untick the box on the Security page; or
+  connect to the VPN first and then use SSH (the server's own address is
+  always allowed); or use your provider's console and run
+  `sudo /opt/archie/ssh-geo-allow.py off`, which opens SSH until the server
+  next restarts, long enough to change the setting on the Security page.
 
 ### Several servers (Preview, v0.1.16 and later)
 

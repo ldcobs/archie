@@ -9,6 +9,7 @@ import { fetchJson } from '@/lib/fetch-json';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme-client';
 import SshCountryAccess from '@/components/SshCountryAccess';
+import WebCloudflareOnly from '@/components/WebCloudflareOnly';
 
 type PolicyMode = 'temp-ban' | 'permanent-deny';
 type ThreatStatus = 'permanent' | 'temp' | 'detected' | 'firewall';
@@ -1260,6 +1261,7 @@ function SecurityShell() {
           </div>
 
           <SshCountryAccess />
+          <WebCloudflareOnly />
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.65fr 0.9fr', gap: 12, marginTop: 12 }}>
             <section style={{ borderRadius: 12, border: '1px solid var(--border-subtle)', overflow: 'hidden', background: 'var(--surface)' }}>

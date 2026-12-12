@@ -250,6 +250,51 @@ def test_debian_uses_apt(params_a):
     assert "apt-get install" in by["pkg-base"].sh
 
 
+def test_debian_waits_for_the_package_lock(params_a):
+    # A new server runs its own system update after first boot; the install
+    # waits for the package lock instead of stopping at the first step.
+    params_a.os_id = "ubuntu"
+    by = _by_name(_plan(params_a))
+    for name in ("pkg-update", "pkg-base"):
+        assert "DPkg::Lock::Timeout=600" in by[name].sh
+
+
+def test_new_install_limits_ssh_by_country_and_upgrade_does_not(params_a, tmp_path):
+    from install.lib import apply
+    fresh = {s.name for s in apply.build_plan(params_a, tmp_path)}
+    assert "ssh-geo-default" in fresh
+    upgraded = {s.name for s in apply.build_plan(params_a, tmp_path, upgrade=True)}
+    assert "ssh-geo-default" not in upgraded
+
+
+def test_new_install_makes_a_setup_code_before_the_dashboard_starts(params_a, tmp_path):
+    # The first account is the owner; the code keeps a stranger from making it.
+    from install.lib import apply
+    names = [s.name for s in apply.build_plan(params_a, tmp_path)]
+    assert names.index("setup-code") < names.index("compose-up")
+    step = _by_name(apply.build_plan(params_a, tmp_path))["setup-code"]
+    assert "/vpn-api-v3/setup_code.json" in step.sh
+    assert "umask 077" in step.sh
+    # An upgrade leaves a server that already has its owner alone.
+    assert "setup-code" not in {s.name for s in apply.build_plan(params_a, tmp_path, upgrade=True)}
+
+
+def test_setup_code_step_writes_a_code_once(params_a, tmp_path):
+    import json
+    import subprocess
+    from install.lib import apply
+    params_a.install_dir = str(tmp_path)
+    step = _by_name(apply.build_plan(params_a, tmp_path))["setup-code"]
+    assert subprocess.run(["bash", "-c", step.sh]).returncode == 0
+    first = apply.read_setup_code(params_a)
+    assert len(first) == 14 and first.count("-") == 2
+    assert (tmp_path / "vpn-api-v3" / "setup_code.json").stat().st_mode & 0o077 == 0
+    # Running the step again keeps the code that was already shown.
+    assert subprocess.run(["bash", "-c", step.sh]).returncode == 0
+    assert apply.read_setup_code(params_a) == first
+    assert json.loads((tmp_path / "vpn-api-v3" / "setup_code.json").read_text())["code"] == first
+
+
 def test_dry_run_executes_nothing(params_a, capsys):
     steps = _plan(params_a)
     rc = apply.run_plan(steps, dry_run=True)

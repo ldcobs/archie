@@ -185,7 +185,13 @@ def _run_apply(p, staging, *, dry_run: bool, verbose: bool, upgrade: bool = Fals
             ok("Mode A uses plain HTTP; restrict dashboard access with your cloud firewall.")
         else:
             ok(f"Archie is up. Open {p.public_base_url} to create your owner account.")
-        ok("There is no default password — the first visitor creates the owner account.")
+        code = apply_mod.read_setup_code(p)
+        if code:
+            ok("There is no default password. Creating the owner account asks for "
+               f"this setup code:  {code}")
+            ok(f"(kept in {apply_mod.setup_code_path(p)} until the owner account exists)")
+        else:
+            ok("There is no default password — the first visitor creates the owner account.")
     else:
         warn("Archie installed but some self-checks failed — see the report above.")
     return 0 if all_ok else 1

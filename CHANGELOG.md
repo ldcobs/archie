@@ -3,6 +3,50 @@
 Notable changes to Archie, by release. Each release ships a checksum-verified
 installer package (`archie-<version>.tgz` + `.sha256`).
 
+## v0.1.17 — 2026-12-11
+
+**New installs start closed: a setup code for the owner account, the web port
+for Cloudflare only, SSH limited to your country. And the installer no longer
+stops on a brand-new server.**
+
+Fixed:
+
+- **The installer no longer stops on a brand-new server.** Right after its
+  first start, a server usually runs its own system update and holds the
+  package lock for a few minutes. The install stopped at its second step
+  ("install base packages"). It now waits for the lock, up to ten minutes.
+
+Safer by default, **on new installs**:
+
+- **Creating the owner account asks for a setup code.** Until now the first
+  person to open a new dashboard could create the owner account. The installer
+  now shows a one-time setup code at the end of the install, and the first-run
+  page asks for it. Wrong codes are limited like wrong passwords. The code is
+  removed once the owner account exists.
+- **The web port answers Cloudflare only** (Cloudflare mode). The web server
+  already refused visitors that did not come through Cloudflare. A firewall
+  rule now drops them before they reach it, so the server no longer shows
+  that port to the rest of the internet. The other VPN ports are not touched.
+  One switch on the **Security** page turns it off or on (admins only).
+- **SSH is limited to the country you install from.** The "SSH access by
+  country" filter on the Security page used to start switched off. A new
+  install switches it on with one country: the one the install is run from.
+  Add countries or switch it off on the Security page. If the installer cannot
+  tell the country, SSH stays open as before and it says so.
+
+**Upgrading changes none of these on a server that is already running.** After
+upgrading a Cloudflare install you can switch on "Web port for Cloudflare
+only" yourself on the Security page; do it while signed in through your
+Cloudflare address, the page refuses otherwise. See "Closed by default" in the
+install and operations guide, including the way back if you lock yourself out.
+
+How this release was tested: a new install and an upgrade from v0.1.16 on a
+test server in Cloudflare mode, with a self-made certificate and a second
+machine standing in for Cloudflare. **Not tested:** behind Cloudflare itself,
+over IPv6, the setup wizard's last page showing the code, and a server install
+in the no-domain and Direct-TLS modes (for those two only the installer's own
+tests were run).
+
 ## v0.1.16 — 2026-12-11
 
 **Several servers with one set of keys (Preview), and a fix for the CDN

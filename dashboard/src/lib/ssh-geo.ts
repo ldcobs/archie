@@ -36,7 +36,12 @@ function cleanCountries(value: unknown): string[] {
 export function getSshGeoState(): SshGeoState {
   try {
     const raw = readStateJson<Partial<SshGeoState>>(STATE_FILE);
-    if (!raw) return DEFAULT_STATE;
+    if (!raw) {
+      // No choice stored here yet: a new install limits SSH to the country it
+      // was installed from, and the host reports that setting.
+      const host = getSshGeoStatus();
+      return host ? { enabled: host.enabled, countries: host.countries, updated_at: '' } : DEFAULT_STATE;
+    }
     return {
       enabled: raw.enabled === true,
       countries: cleanCountries(raw.countries),

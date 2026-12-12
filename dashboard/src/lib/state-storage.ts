@@ -28,6 +28,12 @@ export function resolveStateFilePath(name: string) {
   }
 }
 
+// Every place a state file may live (the server's state directory, then the
+// local development directory).
+export function stateFilePaths(name: string): string[] {
+  return [path.join(PRIMARY_STATE_DIR, name), path.join(DEV_DATA_DIR, name)];
+}
+
 export function readStateJson<T>(name: string): T | null {
   const primaryPath = path.join(PRIMARY_STATE_DIR, name);
   const devPath = path.join(DEV_DATA_DIR, name);

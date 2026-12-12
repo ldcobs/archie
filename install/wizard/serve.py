@@ -264,6 +264,8 @@ def _run_job(answers: dict) -> None:
             j = _read_job() or {}
             j["verify"] = [{"label": lbl, "ok": ok, "detail": d} for (lbl, ok, d) in verify]
             j["state"] = "done" if all(ok for _, ok, _ in verify) else "verify-failed"
+            # Creating the owner account asks for this; the last page shows it.
+            j["setup_code"] = apply.read_setup_code(p)
             _write_job(j)
     except Exception as e:
         _set_state("failed", reason=f"{type(e).__name__}: {e}")
@@ -468,6 +470,14 @@ class Handler(BaseHTTPRequestHandler):
                     answers = {}
             if (_read_job() or {}).get("state") == "running":
                 return self._send(409, {"error": "install already running"})
+            # Opened straight from the internet, this request shows where the
+            # person installing is; the SSH country default starts from there.
+            try:
+                import ipaddress
+                if ipaddress.ip_address(self.client_address[0]).is_global:
+                    os.environ["ARCHIE_ADMIN_IP"] = self.client_address[0]
+            except ValueError:
+                pass
             threading.Thread(target=_run_job, args=(answers,), daemon=True).start()
             return self._send(202, {"ok": True})
         if u.path == "/api/verify":

@@ -58,6 +58,8 @@ export default function SetupPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [setupCode, setSetupCode] = useState('');
+  const [codeRequired, setCodeRequired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,6 +71,7 @@ export default function SetupPage() {
         if (body?.authenticated) { window.location.replace((process.env.NEXT_PUBLIC_BASE_PATH ?? '/v3') + '/'); return; }
         // If users exist but not authenticated, go to login
         if (body && body.setupRequired === false) router.replace('/login');
+        setCodeRequired(body?.setupCodeRequired === true);
       })
       .catch(() => {});
   }, [router]);
@@ -82,7 +85,7 @@ export default function SetupPage() {
       const res = await fetch(apiUrl('/api/auth/setup'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, displayName: username, password }),
+        body: JSON.stringify({ username, displayName: username, password, setupCode }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setError(body.error ?? t('setup.failed')); return; }
@@ -117,6 +120,14 @@ export default function SetupPage() {
           <div style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 8, background: 'rgba(255,77,90,0.1)', border: '1px solid rgba(255,77,90,0.22)', color: '#ff7d86', fontSize: 12 }}>
             {error}
           </div>
+        )}
+
+        {codeRequired && (
+          <>
+            <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>{t('setup.code')}</label>
+            <input value={setupCode} onChange={(e) => setSetupCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" style={inputStyle} />
+            <div style={{ fontSize: 11, lineHeight: 1.5, color: 'rgba(180,195,215,0.54)', margin: '-6px 0 14px' }}>{t('setup.codeHint')}</div>
+          </>
         )}
 
         <label style={{ display: 'block', fontSize: 11, color: 'rgba(180,195,215,0.54)', marginBottom: 6 }}>{t('login.username')}</label>

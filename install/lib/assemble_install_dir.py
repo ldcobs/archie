@@ -16,6 +16,8 @@ Layout produced (relative to staging root):
     scripts/traffic_poller.py         # host-side traffic + online-status reporter
     ssh-geo-allow.py                  # host-side SSH country filter (off by default)
     ssh-geo-allow.json                # its host configuration
+    web-cloudflare-only.py            # host-side: web port for Cloudflare only (mode B)
+    web-cloudflare-only.json          # its host configuration
     nginx/nginx.conf                  # generated per mode
     nginx/conf.d/archie.conf          # generated per mode
     nginx/html/index.html
@@ -45,6 +47,7 @@ carry the code). Everything under ``host/`` and ``nginx/`` is identical.
 
 from __future__ import annotations
 
+import os
 import fnmatch
 import json
 import shutil
@@ -198,7 +201,14 @@ def _stage_host_helpers(p: Params, repo: Path, staging: Path, *, v3_dir: str) ->
     the dashboard. The host's own address is always allowed, which keeps the
     documented way back in (connect to the VPN first, then SSH).
 
-    Both files carry the same ``__ARCHIE_DATA__`` placeholder as the applier.
+    ``web-cloudflare-only.py`` (Cloudflare installs only) keeps the web port
+    for Cloudflare's addresses, so the server cannot be reached around
+    Cloudflare. A new install ships it switched **on**; an upgrade leaves an
+    install that predates it **off** until the operator turns it on in the
+    dashboard, because only they know whether anything reaches the web port
+    another way.
+
+    All of them carry the same ``__ARCHIE_DATA__`` placeholder as the applier.
     ``v3_dir`` is the state directory (``vpn-api-v3/`` for a source build,
     ``state/`` for pre-built images).
     """
@@ -221,6 +231,17 @@ def _stage_host_helpers(p: Params, repo: Path, staging: Path, *, v3_dir: str) ->
         always = [p.server_ip] if p.server_ip else []
         write_json(staging / "ssh-geo-allow.json",
                    {"enabled": False, "countries": [], "always_allow": always})
+
+    web_src = repo / "scripts" / "web-cloudflare-only.py"
+    if p.mode == "B" and web_src.exists():
+        target = staging / "web-cloudflare-only.py"
+        target.write_text(rewrite(web_src.read_text()))
+        target.chmod(0o755)
+        fresh = os.environ.get("ARCHIE_UPGRADE") != "1"
+        # The server's own address: where the public address is not on the
+        # machine itself (cloud NAT), its calls to itself come back from outside.
+        write_json(staging / "web-cloudflare-only.json",
+                   {"enabled": fresh, "always_allow": always})
 
 
 def _emit_env(p: Params, staging: Path) -> None:

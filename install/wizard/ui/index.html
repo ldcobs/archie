@@ -381,8 +381,11 @@ const views = {
   done: () => { const a=S.answers;
     const ip = S.facts && S.facts.public_ip ? S.facts.public_ip : "<server-ip>";
     const url = a.mode==="A" ? "http://"+esc(ip)+":8080/v3" : "https://"+esc(a.domain)+":8443/v3";
+    const code = S.job && S.job.setup_code ? S.job.setup_code : "";
     return `<h2 style="color:var(--green)">✓ Archie is live</h2>
-      <p class="sub">Open <b>${url}</b> and create your owner account (you choose the password). There is no default password.</p>`; },
+      <p class="sub">Open <b>${url}</b> and create your owner account (you choose the password). There is no default password.</p>`
+      + (code ? `<p class="sub">It will ask for this setup code, once: <b style="font-family:monospace;font-size:16px;letter-spacing:1px">${esc(code)}</b><br>
+      Only someone with this code can create the owner account. Keep this page open until you have done it.</p>` : ""); },
 };
 
 function curId(){ return STEPS[S.step]; }

@@ -137,6 +137,12 @@ if [ -x "__ARCHIE_DATA__/ssh-geo-allow.py" ]; then
     "__ARCHIE_DATA__/ssh-geo-allow.py" sync >> /var/log/vpn-changes.log 2>&1
 fi
 
+# Keep the web port for Cloudflare only, on installs that sit behind it.
+# No-op unless the dashboard's choice or Cloudflare's address list changed.
+if [ -x "__ARCHIE_DATA__/web-cloudflare-only.py" ]; then
+    "__ARCHIE_DATA__/web-cloudflare-only.py" sync >> /var/log/vpn-changes.log 2>&1
+fi
+
 # Keep Hysteria2 credentials in step with the VPN users. Hysteria has its own
 # user list; without this step a rotated key kept working there under the old
 # value and the new one was refused. Every user on the Reality inbound gets

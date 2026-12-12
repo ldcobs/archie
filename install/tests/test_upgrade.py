@@ -48,7 +48,7 @@ def test_upgrade_never_replaces_live_protocol_config_or_certificates():
 def test_upgrade_sync_keeps_settings_and_data():
     sync = next(s for s in _plan() if s.name == "sync-stack")
     for kept in (".env", "vpn-api-v3/*.json", "vpn-dashboard-v3/data/", "state/",
-                 "data/", "nginx/", "ssh-geo-allow.json", "geo/"):
+                 "data/", "nginx/", "ssh-geo-allow.json", "web-cloudflare-only.json", "geo/"):
         assert f"--exclude '{kept}'" in sync.sh or f"--exclude {kept}" in sync.sh, kept
     assert "--delete-excluded" not in sync.sh
 

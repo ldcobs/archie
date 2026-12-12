@@ -10,7 +10,7 @@
 #  then hard-fails if any known-internal file is present, so the dev repo can
 #  never leak into a release.
 #
-#  Usage:  build/package.sh [VERSION]      (default: 0.1.16, or $VERSION)
+#  Usage:  build/package.sh [VERSION]      (default: 0.1.17, or $VERSION)
 #  Output: dist/archie-<version>.tgz  +  dist/archie-<version>.tgz.sha256
 # =============================================================================
 
@@ -19,7 +19,7 @@ set -Eeuo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
-VERSION="${1:-${VERSION:-0.1.16}}"
+VERSION="${1:-${VERSION:-0.1.17}}"
 NAME="archie-$VERSION"
 STAGE="build/.stage/$NAME"
 DIST="dist"
@@ -57,9 +57,10 @@ cp docker-compose.vpn.yml "$STAGE/"
 # it must ship in the package or an image-based install can't find it.
 cp docker-compose.release.yml "$STAGE/"
 mkdir -p "$STAGE/scripts"; cp scripts/apply-vpn-changes.sh "$STAGE/scripts/"
-# Host helpers the dashboard relies on: traffic/online reporter and the SSH
-# country filter. The installer rewrites their data-path placeholder.
-cp scripts/traffic_poller.py scripts/ssh-geo-allow.py "$STAGE/scripts/"
+# Host helpers the dashboard relies on: traffic/online reporter, the SSH
+# country filter and the Cloudflare-only web port. The installer rewrites their
+# data-path placeholder.
+cp scripts/traffic_poller.py scripts/ssh-geo-allow.py scripts/web-cloudflare-only.py "$STAGE/scripts/"
 cp LICENSE "$STAGE/"
 printf '%s\n' "$VERSION" > "$STAGE/VERSION"
 

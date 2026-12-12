@@ -100,6 +100,12 @@ if command -v ufw >/dev/null 2>&1; then
   do_ "ufw --force disable"        # leave it off; the next install re-enables it
   c_ok "UFW reset (SSH preserved, firewall left disabled)"
 fi
+# The optional filters keep their rules in their own tables, outside UFW.
+if command -v nft >/dev/null 2>&1; then
+  do_ "nft delete table inet archie_sshgeo 2>/dev/null || true"
+  do_ "nft delete table inet archie_webcf 2>/dev/null || true"
+  do_ "rm -f /run/archie-sshgeo.applied /run/archie-webcf.applied"
+fi
 
 # ── 6. optional deep purge ───────────────────────────────────────────────────
 if [[ "$PURGE_DOCKER" == 1 ]] && command -v apt-get >/dev/null 2>&1; then

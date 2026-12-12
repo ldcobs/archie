@@ -188,6 +188,46 @@ def test_mode_b_apply_plan_has_cert_steps(staging):
 # ── Mode C ──
 
 
+def test_mode_b_keeps_the_web_port_for_cloudflare(staging, monkeypatch):
+    # A Cloudflare install ships the host-side rule switched on: the web port
+    # answers Cloudflare only, so the server cannot be reached around it.
+    import py_compile
+    from install.lib.assemble_install_dir import assemble
+    monkeypatch.delenv("ARCHIE_UPGRADE", raising=False)
+    p = _make_params(staging, "B", domain="vpn.example.com")
+    p.cf_origin_cert = "FAKE"
+    assemble(p)
+    script = staging / "web-cloudflare-only.py"
+    text = script.read_text()
+    assert "__ARCHIE_DATA__" not in text
+    assert '"/opt/archie/web-cloudflare-only.json"' in text
+    assert '"/opt/archie/vpn-api-v3"' in text
+    py_compile.compile(str(script), doraise=True)
+    assert os.access(script, os.X_OK)
+    assert json.loads((staging / "web-cloudflare-only.json").read_text())["enabled"] is True
+    assert "/opt/archie/web-cloudflare-only.py" in (staging / "scripts/apply-vpn-changes.sh").read_text()
+
+
+def test_upgrade_leaves_the_cloudflare_rule_for_the_operator(staging, monkeypatch):
+    # An install that predates the rule is not switched over by an upgrade.
+    from install.lib.assemble_install_dir import assemble
+    monkeypatch.setenv("ARCHIE_UPGRADE", "1")
+    p = _make_params(staging, "B", domain="vpn.example.com")
+    p.cf_origin_cert = "FAKE"
+    assemble(p)
+    assert json.loads((staging / "web-cloudflare-only.json").read_text())["enabled"] is False
+
+
+@pytest.mark.parametrize("mode", ["A", "C"])
+def test_only_cloudflare_installs_get_the_cloudflare_rule(staging, mode):
+    # Without Cloudflare in front, visitors reach the web port directly.
+    from install.lib.assemble_install_dir import assemble
+    kw = {} if mode == "A" else {"domain": "vpn.example.com"}
+    assemble(_make_params(staging, mode, **kw))
+    assert not (staging / "web-cloudflare-only.py").exists()
+    assert not (staging / "web-cloudflare-only.json").exists()
+
+
 def test_mode_c_uses_lets_encrypt_paths(staging):
     from install.lib.assemble_install_dir import assemble
     p = _make_params(staging, "C", domain="vpn.example.com")
