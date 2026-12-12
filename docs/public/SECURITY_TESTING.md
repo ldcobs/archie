@@ -39,6 +39,7 @@ Last updated for **v0.1.17** (December 2026).
 | Factor | Result |
 |--------|--------|
 | No code, or a wrong code | Refused. |
+| Ten wrong codes | Further attempts are refused for 15 minutes. |
 | Right code | Owner account created; the code is removed from the server. |
 | Second attempt after that | Refused. |
 | Code file on the server | Readable by root only. |
@@ -51,6 +52,8 @@ Last updated for **v0.1.17** (December 2026).
 |--------|--------|
 | Rule off | A direct visitor is refused by the web server. |
 | Rule on, IPv4 | A direct visitor gets no answer at all; allowed addresses get through. |
+| Rule on, behind Cloudflare itself | Through Cloudflare the dashboard answers; direct visitors from two machines on the internet get no answer. |
+| Switched off, then on again, in the dashboard through Cloudflare | Off: direct visitors get the web server's refusal. On again: accepted, and direct visitors are cut off again within seconds. The session through Cloudflare kept working throughout. |
 | Rule on, IPv6 | A stranger gets no answer; a Cloudflare address and a private one get through (checked with a test network on the server, not from the internet). |
 | Switching it on the Security page | Reaches the firewall within a minute, both ways. |
 | Switching it on from a page not served by Cloudflare | Refused, so you cannot cut yourself off. |
@@ -72,6 +75,7 @@ Last updated for **v0.1.17** (December 2026).
 |--------|--------|
 | New install, Cloudflare mode | Completed; all of the installer's own checks pass. |
 | New install, IP-only mode, through the setup wizard started with the public one-line command | Completed; all checks pass. |
+| New install, Let's Encrypt mode | Completed; all checks pass. A real certificate was issued and is accepted by an outside client without warnings. |
 | Upgrade from v0.1.16 | Completed; all checks pass; existing security settings unchanged. |
 | Installer tests | 276 pass. |
 
@@ -79,12 +83,8 @@ Last updated for **v0.1.17** (December 2026).
 
 ## 2. What was not checked
 
-- The web port rule behind Cloudflare itself. A second machine stood in for
-  Cloudflare.
-- A new install in Let's Encrypt mode for this release (only the installer's
-  own tests were run for that mode).
-- Sign-in under attack: guessing limits to their end, lock-out, session
-  handling.
+- Sign-in under attack (guessing limits to their end, lock-out, session
+  handling): tests in progress; results will be added here.
 - Whether profile, invite and WireGuard links can be guessed or reused.
 - Broken or hostile input on every form and API route.
 - Forged or replayed messages between servers (Multi-Server).

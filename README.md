@@ -17,6 +17,22 @@ It wraps proven open-source protocols (Xray/Reality, Hysteria2, WireGuard,
 Shadowsocks) behind a guided installer and a management UI, so you don't have to
 hand-edit configs.
 
+## Screenshots
+
+Taken from a copy running on sample data.
+
+**Dashboard** — keys, connections and attacks at a glance.
+
+![Dashboard](docs/public/screenshots/dashboard.jpg)
+
+**Connections** — live activity, traffic and protocols per key.
+
+![Connections](docs/public/screenshots/connections.jpg)
+
+**Security** — attackers, bans, and the server's own access rules.
+
+![Security](docs/public/screenshots/security.jpg)
+
 ## Install
 
 You install from your own computer onto a fresh Linux server — any mainstream
@@ -93,6 +109,8 @@ Archie is an open-source, self-hosted VPN management platform. It is
 internally security-tested: release packages are checksum-verified,
 dependency-scanned and tested on fresh servers with real VPN traffic. Archie
 has not yet undergone an independent security audit or certification.
+What was checked in each release, and what was not, is listed in
+[Security Testing](docs/public/SECURITY_TESTING.md).
 
 The official download is the
 [latest release on GitHub](https://github.com/ldcobs/archie/releases/latest).
@@ -108,6 +126,7 @@ download the package by hand, verify it before installation.
 | [Overview](docs/public/ARCHIE_OVERVIEW.md) | What Archie is and who it's for |
 | [Install & Operations](docs/public/INSTALL_AND_OPERATIONS.md) | Installing and running Archie |
 | [Security Model](docs/public/SECURITY_MODEL.md) | Authentication and security operations |
+| [Security Testing](docs/public/SECURITY_TESTING.md) | What has been security-tested in each release, and what has not |
 | [Security & Anti-Sharing Guide](docs/CUSTOMER_SECURITY_GUIDE.md) | Detecting and acting on key-sharing |
 | [Self-Hosting Notes](docs/CUSTOMER_NOTES.md) | Running Archie on your own server |
 
